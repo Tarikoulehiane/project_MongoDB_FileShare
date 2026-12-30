@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer');
+const getAppOrigin = require('../config/app-url');
 
 async function sendResetLink(email, token) {
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM, APP_URL } = process.env;
@@ -7,7 +8,7 @@ async function sendResetLink(email, token) {
   }
   const port = Number(SMTP_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Port SMTP invalide.');
-  const url = new URL('/', APP_URL);
+  const url = new URL('/', getAppOrigin());
   // Le fragment n’est jamais transmis au serveur HTTP ni aux journaux d’accès.
   url.hash = 'reinitialisation=' + token;
   const transport = nodemailer.createTransport({

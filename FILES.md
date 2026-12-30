@@ -32,8 +32,10 @@ modifier, ajouter par exemple `MAX_UPLOAD_MIB=50` dans le fichier local
 ## Partage public
 
 Les réponses de création, de liste et de modification de visibilité incluent
-`shareUrl` uniquement pour les fichiers publics. C’est une URL relative ;
-par exemple, ouvrir `http://127.0.0.1:3000/share/<id>` sur le serveur local.
+`shareUrl` uniquement pour les fichiers publics. En local, l’URL est
+relative à l’origine de l’interface, par exemple
+`http://127.0.0.1:3000/share/<id>`. En production, l’API renvoie une URL
+absolue fondée sur l’origine HTTPS `APP_URL`.
 Le lien ne contient ni JWT ni autre secret : toute personne qui le possède
 peut télécharger le fichier tant qu’il est public.
 

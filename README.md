@@ -135,10 +135,11 @@ fichier et ses morceaux.
 ### Prérequis
 
 - Node.js **24 ou ultérieur** recommandé pour exécuter l’application et les
-  tests, avec npm.
-- MongoDB local en cours d’exécution sur `localhost:27017`, avec
-  authentification. Le compte MongoDB doit avoir accès en lecture/écriture à
-  `fileshare` et pouvoir créer ses collections et index.
+  tests, avec npm. Le fichier `.node-version` fixe la version utilisée sur
+  Render, identique à celle vérifiée localement (26.15.1).
+- MongoDB local sur `localhost:27017` avec authentification, ou un cluster
+  MongoDB Atlas accessible par URI SRV. Le compte MongoDB doit avoir accès en
+  lecture/écriture à `fileshare` et pouvoir créer ses collections et index.
 - Un navigateur moderne. Un serveur SMTP de test ou réel est nécessaire
   uniquement pour recevoir les liens de récupération.
 
@@ -157,9 +158,10 @@ localement les valeurs requises, sans jamais publier le fichier `.env`.
 
 | Variable | Utilisation | Exemple ou valeur par défaut |
 | --- | --- | --- |
-| `MONGODB_USER` | Compte utilisé par le serveur pour se connecter à MongoDB | `shareguard_local` (nom fictif) |
-| `MONGODB_PASSWORD` | Mot de passe de ce compte MongoDB | À renseigner localement |
-| `MONGODB_AUTH_SOURCE` | Base où le compte MongoDB a été créé, distincte si nécessaire de la base applicative | `admin` ou `fileshare`, selon le compte |
+| `MONGODB_URI` | URI MongoDB Atlas au format `mongodb+srv://`. Laisser vide pour utiliser MongoDB local. | `mongodb+srv://cluster-exemple.example.invalid/fileshare?retryWrites=true&w=majority` (URI fictive, sans identifiants) |
+| `MONGODB_USER` | Compte MongoDB local, requis uniquement sans `MONGODB_URI` | `shareguard_local` (nom fictif) |
+| `MONGODB_PASSWORD` | Mot de passe du compte MongoDB local | À renseigner localement |
+| `MONGODB_AUTH_SOURCE` | Base où le compte MongoDB local a été créé | `admin` ou `fileshare`, selon le compte |
 | `JWT_SECRET` | Secret de signature des sessions, généré aléatoirement, d’au moins 32 octets | À générer localement |
 | `PORT` | Port HTTP sur l’interface locale `127.0.0.1` | `3000` |
 | `MAX_UPLOAD_MIB` | Taille maximale d’un import, en Mio | `100` |
@@ -190,6 +192,69 @@ Ouvrez [http://127.0.0.1:3000](http://127.0.0.1:3000), ou utilisez le port
 choisi. Pour redémarrer automatiquement après une modification du code
 serveur, utilisez `npm.cmd run dev` à la place de `npm.cmd start`.
 
+### Configuration pour MongoDB Atlas
+
+1. Sur le cluster prévu, configurez un **utilisateur de base de données**
+   avec le rôle MongoDB `readWrite` limité à `fileshare`. Ce rôle est
+   distinct du rôle `admin` de ShareGuard.
+2. Autorisez l’adresse IP de sortie de l’hôte de l’application dans la liste
+   d’accès réseau du cluster. Vérifiez que cet hôte peut résoudre les
+   enregistrements DNS SRV et se connecter au cluster par TLS.
+3. Placez l’URI SRV fournie par Atlas dans le gestionnaire de secrets de
+   l’hôte, sous `MONGODB_URI`. Encodez les caractères réservés dans les
+   identifiants si vous complétez l’URI à la main. Ne publiez pas l’URI réelle.
+   L’application ignore les trois variables d’authentification locale dans
+   ce mode et impose `dbName: 'fileshare'`, même si un autre nom apparaît
+   dans le chemin de l’URI.
+4. Installez les dépendances avec `npm ci`, configurez `JWT_SECRET` et,
+   pour la récupération de mot de passe, les variables SMTP et l’origine
+   HTTPS publique `APP_URL`. En production, `MONGODB_URI` et `APP_URL`
+   sont obligatoires. Sans `NODE_ENV=production`, le serveur écoute
+   sur `127.0.0.1` avec le port 3000 par défaut.
+
+Le serveur initialise les mêmes modèles, le même bucket GridFS `fs` et
+les mêmes index qu’en local. Configurer Atlas ne copie aucune donnée locale.
+**N’exécutez pas** `npm test`, les scripts de démonstration GridFS ou
+`npm run seed:users` sur la base Atlas destinée au déploiement : utilisez
+l’environnement local pour ces commandes.
+
+### Web Service Render
+
+Créez manuellement **un seul Web Service Node** depuis la branche à déployer,
+avec la racine du dépôt comme répertoire de travail. Express sert déjà le
+frontend, les API et les téléchargements : aucun Static Site ni build
+frontend séparé n’est nécessaire.
+
+| Paramètre Render | Valeur |
+| --- | --- |
+| Build Command | `npm ci --omit=dev` |
+| Start Command | `npm start` |
+| Health Check Path | `/` |
+| Node.js | `26.15.1` via `.node-version` ; ne pas laisser une variable `NODE_VERSION` incompatible la remplacer |
+
+Dans les variables du service, configurez :
+
+| Variable | Valeur sur Render |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `PORT` | Laisser Render la fournir. Express l’utilise et écoute sur `0.0.0.0`. |
+| `MONGODB_URI` | URI SRV Atlas réelle, à saisir comme secret. Autorisez dans Atlas les [plages IP sortantes du service Render](https://render.com/docs/outbound-ip-addresses). |
+| `JWT_SECRET` | Secret propre à cet environnement, généré localement et enregistré comme secret. |
+| `APP_URL` | Origine HTTPS du service, par exemple `https://shareguard-exemple.onrender.com` (fictive). Utilisée pour les liens publics et de récupération, sans déduire l’hôte depuis la requête. |
+| `MAX_UPLOAD_MIB` | Facultatif ; 100 Mio par défaut. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | À renseigner si la récupération par e-mail est activée. Les identifiants restent dans les secrets du service. |
+
+Ne configurez pas les variables `SEED_*_PASSWORD` sur Render. Aucun compte de
+démonstration n’est créé au démarrage, et le script de peuplement refuse de
+s’exécuter en production ou avec une URI Atlas. La création d’un administrateur
+de production est une opération distincte du déploiement.
+
+Multer utilise le répertoire temporaire fourni par `os.tmpdir()`, compatible
+avec Linux. Ce stockage est transitoire : les fichiers terminés sont dans
+Atlas via GridFS et n’ont pas besoin d’un disque persistant sur Render.
+La version et le port suivent la documentation Render : [services web](https://render.com/docs/web-services)
+et [version de Node.js](https://render.com/docs/node-version).
+
 ### SMTP pour « Mot de passe oublié »
 
 | Variable | Usage | Exemple local avec Mailpit |
@@ -198,15 +263,19 @@ serveur, utilisez `npm.cmd run dev` à la place de `npm.cmd start`.
 | `SMTP_PORT` | Port SMTP | `1025` |
 | `SMTP_USER`, `SMTP_PASSWORD` | Authentification SMTP, si nécessaire | Laisser vides avec Mailpit local |
 | `SMTP_FROM` | Adresse d’expédition | `no-reply@shareguard.test` (fictive) |
-| `APP_URL` | Origine de l’interface utilisée dans les liens de récupération | `http://127.0.0.1:3000` |
+| `APP_URL` | Origine de l’interface utilisée dans les liens de récupération et, en production, dans les liens publics | `http://127.0.0.1:3000` |
 
 Avec Mailpit lancé localement, consultez les e-mails de test sur
 [http://127.0.0.1:8025](http://127.0.0.1:8025). Pour un envoi réel, utilisez
 les paramètres de votre fournisseur SMTP et une adresse d’expédition
 autorisée. `APP_URL` doit correspondre à l’origine HTTPS publique prévue.
 Avec `NODE_ENV=production`, le port 465 utilise TLS direct et les autres
-ports nécessitent STARTTLS. Aucun service de déploiement n’est configuré
-par le dépôt.
+ports nécessitent STARTTLS. Selon les [limites SMTP de Render](https://render.com/docs/outbound-connections),
+le port 25 est bloqué sur tous les services, et les ports 465 et 587 sont
+également bloqués sur les services gratuits. Pour le transport SMTP actuel,
+utilisez un service payant avec un fournisseur compatible sur 465 ou 587.
+Sans SMTP accessible, la demande est prise en compte mais l’e-mail ne peut
+pas être livré.
 
 ## Tests et vérification
 

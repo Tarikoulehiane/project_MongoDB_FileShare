@@ -6,6 +6,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const multer = require('multer');
 const maxUploadBytes = require('../config/upload');
+const getAppOrigin = require('../config/app-url');
 const { authenticate, requireRole } = require('../middleware/auth');
 const gridfs = require('../services/gridfs');
 const sendFile = require('./send-file');
@@ -45,10 +46,10 @@ function canManage(file, user) {
 }
 
 function withShareUrl(file) {
-  // Une URL relative reste valable sur l’origine qui sert l’API.
-  return file?.metadata?.visibility === 'public'
-    ? { ...file, shareUrl: `/share/${file._id}` }
-    : file;
+  if (file?.metadata?.visibility !== 'public') return file;
+  // Ne pas utiliser les en-têtes de la requête pour construire l’adresse publique.
+  const origin = process.env.NODE_ENV === 'production' ? getAppOrigin() : '';
+  return { ...file, shareUrl: `${origin}/share/${file._id}` };
 }
 
 router.post('/', requireRole('user'), parseUpload, async (req, res) => {

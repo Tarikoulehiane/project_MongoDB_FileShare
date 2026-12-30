@@ -12,6 +12,9 @@ const accounts = [
 ];
 
 async function seedUsers() {
+  if (process.env.NODE_ENV === 'production' || process.env.MONGODB_URI?.trim()) {
+    throw new Error('Le peuplement de comptes de démonstration est réservé à MongoDB local hors production.');
+  }
   for (const { passwordKey } of accounts) {
     const password = process.env[passwordKey];
     // bcrypt ignore les octets au-delà de 72 : refuser plutôt que tronquer.
