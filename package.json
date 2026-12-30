@@ -7,6 +7,8 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "seed:users": "node scripts/seed-users.js",
+    "test:gridfs": "node scripts/test-gridfs.js",
+    "verify:gridfs": "node scripts/verify-gridfs.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
