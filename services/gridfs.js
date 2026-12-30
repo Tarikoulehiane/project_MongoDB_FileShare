@@ -52,6 +52,13 @@ async function getFileMetadata(fileId) {
   return getBucket().find({ _id: toObjectId(fileId) }).next();
 }
 
+function getPublicFileMetadata(fileId) {
+  return getBucket().find({
+    _id: toObjectId(fileId),
+    'metadata.visibility': 'public',
+  }).next();
+}
+
 function openFileStream(fileId) {
   return getBucket().openDownloadStream(toObjectId(fileId));
 }
@@ -100,5 +107,6 @@ function ensureFileIndexes() {
 }
 
 module.exports = {
-  storeFile, getFileMetadata, openFileStream, listFiles, setVisibility, deleteFile, ensureFileIndexes,
+  storeFile, getFileMetadata, getPublicFileMetadata, openFileStream,
+  listFiles, setVisibility, deleteFile, ensureFileIndexes,
 };

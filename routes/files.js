@@ -1,13 +1,13 @@
 const { createReadStream } = require('node:fs');
 const { rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
-const { pipeline } = require('node:stream/promises');
 const express = require('express');
 const mongoose = require('mongoose');
 const multer = require('multer');
 const maxUploadBytes = require('../config/upload');
 const { authenticate } = require('../middleware/auth');
 const gridfs = require('../services/gridfs');
+const sendFile = require('./send-file');
 
 const router = express.Router();
 router.use(authenticate);
@@ -42,6 +42,13 @@ function canManage(file, user) {
   return user.role === 'admin' || file.metadata?.ownerId?.equals?.(user._id) === true;
 }
 
+function withShareUrl(file) {
+  // Une URL relative reste valable sur l’origine qui sert l’API.
+  return file?.metadata?.visibility === 'public'
+    ? { ...file, shareUrl: `/share/${file._id}` }
+    : file;
+}
+
 router.post('/', parseUpload, async (req, res) => {
   const file = req.file;
   if (!file) return res.status(400).json({ message: 'Le champ fichier file est obligatoire.' });
@@ -64,7 +71,7 @@ router.post('/', parseUpload, async (req, res) => {
       ownerId: req.user._id,
       visibility,
     });
-    return res.status(201).json(await gridfs.getFileMetadata(id));
+    return res.status(201).json(withShareUrl(await gridfs.getFileMetadata(id)));
   } finally {
     // Multer nettoie ses propres erreurs de parsing ; ici on couvre les étapes suivantes.
     await rm(file.path, { force: true });
@@ -72,7 +79,7 @@ router.post('/', parseUpload, async (req, res) => {
 });
 
 router.get('/', async (req, res) => {
-  res.json(await gridfs.listFiles(req.user));
+  res.json((await gridfs.listFiles(req.user)).map(withShareUrl));
 });
 
 router.param('id', async (req, res, next, id) => {
@@ -90,19 +97,7 @@ router.get('/:id/download', async (req, res) => {
   if (file.metadata?.visibility !== 'public' && !canManage(file, req.user)) {
     return res.status(403).json({ message: 'Accès au fichier interdit.' });
   }
-  res.attachment(file.filename);
-  res.set({
-    'Content-Type': 'application/octet-stream',
-    'Content-Length': String(file.length),
-    'Cache-Control': 'private, no-store',
-    'X-Content-Type-Options': 'nosniff',
-  });
-  try {
-    await pipeline(gridfs.openFileStream(file._id), res);
-  } catch (error) {
-    // Un téléchargement annulé par le client ferme le flux et la réponse HTTP.
-    if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE' || !res.destroyed) throw error;
-  }
+  await sendFile(file, res);
 });
 
 function requireManager(req, res, next) {
@@ -119,7 +114,7 @@ router.patch('/:id/visibility', requireManager, express.json({ limit: '16kb' }),
   }
   const file = await gridfs.setVisibility(req.gridfsFile._id, visibility);
   if (!file) return res.status(404).json({ message: 'Fichier introuvable.' });
-  res.json(file);
+  res.json(withShareUrl(file));
 });
 
 router.delete('/:id', requireManager, async (req, res) => {

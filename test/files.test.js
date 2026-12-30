@@ -63,7 +63,8 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  const base = `http://127.0.0.1:${server.address().port}/api/files`;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const base = origin + '/api/files';
   const directory = await mkdtemp(path.join(os.tmpdir(), 'fileshare-crud-'));
   const source = path.join(directory, 'source.bin');
   t.after(async () => {
@@ -120,6 +121,7 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
     assert.equal(file.length, 17 * MIO);
     assert.equal(file.metadata.ownerId, String(accountIds[0]));
     assert.equal(file.metadata.visibility, 'private');
+    assert.equal(Object.hasOwn(file, 'shareUrl'), false);
 
     const response = await request(owner, `/${id}/download`);
     assert.equal(response.status, 200);
@@ -175,5 +177,45 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
     assert.equal((await request(owner, '', { method: 'POST', body: form })).status, 413);
     assert.equal(await mongoose.connection.db.collection('fs.files')
       .countDocuments({ 'metadata.ownerId': accountIds[0] }), 0);
+  });
+
+  await t.test('partage public sans jeton, puis révocation du même lien', async () => {
+    const content = 'Contenu partagé par FileShare';
+    const form = new FormData();
+    form.set('file', new Blob([content]), 'partage.txt');
+    form.set('visibility', 'public');
+    const uploaded = await request(owner, '', { method: 'POST', body: form });
+    assert.equal(uploaded.status, 201);
+    const shared = await uploaded.json();
+    const sharePath = `/share/${shared._id}`;
+    assert.equal(shared.shareUrl, sharePath);
+
+    const list = await (await request(other)).json();
+    assert.equal(list.find((file) => file._id === shared._id).shareUrl, sharePath);
+    const download = await fetch(origin + sharePath);
+    assert.equal(download.status, 200);
+    assert.match(download.headers.get('cache-control'), /no-store/);
+    assert.equal(await download.text(), content);
+
+    const changed = await patch(owner, shared._id, 'private');
+    assert.equal(changed.status, 200);
+    assert.equal(Object.hasOwn(await changed.json(), 'shareUrl'), false);
+    assert.equal((await fetch(origin + sharePath)).status, 404);
+    const privateDownload = await request(owner, `/${shared._id}/download`);
+    assert.equal(privateDownload.status, 200);
+    assert.equal(await privateDownload.text(), content);
+    const privateList = await (await request(owner)).json();
+    assert.equal(Object.hasOwn(privateList.find((file) => file._id === shared._id), 'shareUrl'), false);
+  });
+
+  await t.test('refuse un fichier initialement privé et valide les identifiants du lien', async () => {
+    const form = new FormData();
+    form.set('file', new Blob(['Privé']), 'prive.txt');
+    const uploaded = await request(owner, '', { method: 'POST', body: form });
+    assert.equal(uploaded.status, 201);
+    const file = await uploaded.json();
+    assert.equal((await fetch(`${origin}/share/${file._id}`)).status, 404);
+    assert.equal((await fetch(`${origin}/share/${new mongoose.Types.ObjectId()}`)).status, 404);
+    assert.equal((await fetch(`${origin}/share/invalide`)).status, 400);
   });
 });
