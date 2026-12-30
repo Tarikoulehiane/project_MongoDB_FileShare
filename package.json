@@ -9,7 +9,7 @@
     "seed:users": "node scripts/seed-users.js",
     "test:gridfs": "node scripts/test-gridfs.js",
     "verify:gridfs": "node scripts/verify-gridfs.js",
-    "test": "node --test test/auth.test.js"
+    "test": "node --test test/auth.test.js test/files.test.js"
   },
   "keywords": [],
   "author": "",

@@ -56,4 +56,49 @@ function openFileStream(fileId) {
   return getBucket().openDownloadStream(toObjectId(fileId));
 }
 
-module.exports = { storeFile, getFileMetadata, openFileStream };
+function listFiles(user) {
+  // Chaque branche du filtre dispose de son propre index MongoDB.
+  const filter = user.role === 'admin' ? {} : {
+    $or: [{ 'metadata.ownerId': user._id }, { 'metadata.visibility': 'public' }],
+  };
+  return getBucket().find(filter, { sort: { uploadDate: -1, _id: -1 } }).toArray();
+}
+
+function filesCollection() {
+  // Réutiliser la même vérification de connexion que pour les streams.
+  getBucket();
+  return mongoose.connection.db.collection('fs.files');
+}
+
+function setVisibility(fileId, visibility) {
+  return filesCollection().findOneAndUpdate(
+    { _id: toObjectId(fileId) },
+    { $set: { 'metadata.visibility': visibility } },
+    { returnDocument: 'after' }
+  );
+}
+
+async function deleteFile(fileId) {
+  const id = toObjectId(fileId);
+  try {
+    await getBucket().delete(id);
+    return true;
+  } catch (error) {
+    // Le driver ne fournit pas de code dédié si une autre requête a déjà supprimé le fichier.
+    if (error instanceof mongoose.mongo.MongoRuntimeError && error.message === `File not found for id ${id}`) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+function ensureFileIndexes() {
+  return filesCollection().createIndexes([
+    { key: { 'metadata.ownerId': 1 }, name: 'metadata.ownerId_1' },
+    { key: { 'metadata.visibility': 1 }, name: 'metadata.visibility_1' },
+  ]);
+}
+
+module.exports = {
+  storeFile, getFileMetadata, openFileStream, listFiles, setVisibility, deleteFile, ensureFileIndexes,
+};

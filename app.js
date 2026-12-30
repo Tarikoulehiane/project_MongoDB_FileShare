@@ -1,9 +1,11 @@
 const express = require('express');
 const authRouter = require('./routes/auth');
+const filesRouter = require('./routes/files');
 
 const app = express();
 
 app.use('/api/auth', express.json({ limit: '16kb' }), authRouter);
+app.use('/api/files', filesRouter);
 
 // Ne jamais renvoyer les erreurs internes ni les données de la requête.
 app.use((error, req, res, next) => {
