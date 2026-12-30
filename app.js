@@ -1,13 +1,17 @@
 const express = require('express');
+const path = require('node:path');
 const authRouter = require('./routes/auth');
 const filesRouter = require('./routes/files');
+const reportsRouter = require('./routes/reports');
 const shareRouter = require('./routes/share');
 
 const app = express();
 
 app.use('/api/auth', express.json({ limit: '16kb' }), authRouter);
 app.use('/api/files', filesRouter);
+app.use('/api/reports', reportsRouter);
 app.use('/share', shareRouter);
+app.use(express.static(path.join(__dirname, 'public')));
 
 // Ne jamais renvoyer les erreurs internes ni les données de la requête.
 app.use((error, req, res, next) => {

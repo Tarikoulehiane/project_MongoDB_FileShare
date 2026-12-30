@@ -1,13 +1,15 @@
 const { createReadStream } = require('node:fs');
 const { rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
+const { extname } = require('node:path');
 const express = require('express');
 const mongoose = require('mongoose');
 const multer = require('multer');
 const maxUploadBytes = require('../config/upload');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, requireRole } = require('../middleware/auth');
 const gridfs = require('../services/gridfs');
 const sendFile = require('./send-file');
+const { resolveFileReports } = require('../services/reports');
 
 const router = express.Router();
 router.use(authenticate);
@@ -49,7 +51,7 @@ function withShareUrl(file) {
     : file;
 }
 
-router.post('/', parseUpload, async (req, res) => {
+router.post('/', requireRole('user'), parseUpload, async (req, res) => {
   const file = req.file;
   if (!file) return res.status(400).json({ message: 'Le champ fichier file est obligatoire.' });
 
@@ -79,7 +81,11 @@ router.post('/', parseUpload, async (req, res) => {
 });
 
 router.get('/', async (req, res) => {
-  res.json((await gridfs.listFiles(req.user)).map(withShareUrl));
+  const { scope } = req.query;
+  if (scope !== undefined && scope !== 'own' && scope !== 'public') {
+    return res.status(400).json({ message: 'Filtre de fichiers invalide.' });
+  }
+  res.json((await gridfs.listFiles(req.user, scope)).map(withShareUrl));
 });
 
 router.param('id', async (req, res, next, id) => {
@@ -97,7 +103,7 @@ router.get('/:id/download', async (req, res) => {
   if (file.metadata?.visibility !== 'public' && !canManage(file, req.user)) {
     return res.status(403).json({ message: 'Accès au fichier interdit.' });
   }
-  await sendFile(file, res);
+  await sendFile(file, req, res);
 });
 
 function requireManager(req, res, next) {
@@ -117,10 +123,32 @@ router.patch('/:id/visibility', requireManager, express.json({ limit: '16kb' }),
   res.json(withShareUrl(file));
 });
 
+router.patch('/:id/rename', requireRole('user'), express.json({ limit: '16kb' }), async (req, res) => {
+  const file = req.gridfsFile;
+  if (!file.metadata?.ownerId?.equals?.(req.user._id)) {
+    return res.status(403).json({ message: 'Seul le propriétaire peut renommer ce fichier.' });
+  }
+
+  const { filename } = req.body || {};
+  const name = typeof filename === 'string' ? filename.trim() : '';
+  if (Object.keys(req.body || {}).length !== 1 || !name || name === '.' || name === '..' ||
+      name.length > 255 || /[\p{Cc}\/\\]/u.test(filename)) {
+    return res.status(400).json({ message: 'Indiquez un nom de fichier valide de 255 caractères maximum, sans séparateur ni caractère de contrôle.' });
+  }
+  if (extname(name) !== extname(file.filename)) {
+    return res.status(400).json({ message: 'L’extension d’origine doit être conservée.' });
+  }
+
+  const updated = await gridfs.renameFile(file._id, req.user._id, name);
+  if (!updated) return res.status(404).json({ message: 'Fichier introuvable.' });
+  res.json(withShareUrl(updated));
+});
+
 router.delete('/:id', requireManager, async (req, res) => {
   if (!(await gridfs.deleteFile(req.gridfsFile._id))) {
     return res.status(404).json({ message: 'Fichier introuvable.' });
   }
+  await resolveFileReports(req.gridfsFile._id);
   res.status(204).end();
 });
 

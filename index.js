@@ -5,8 +5,9 @@ const app = require('./app');
 const connectDB = require('./config/db');
 const getJwtSecret = require('./config/jwt');
 const User = require('./models/User');
+const Report = require('./models/Report');
 const maxUploadBytes = require('./config/upload');
-const { ensureFileIndexes } = require('./services/gridfs');
+const { ensureFileIndexes, initializeDownloadCounts } = require('./services/gridfs');
 
 const port = Number(process.env.PORT || 3000);
 
@@ -20,7 +21,9 @@ async function startServer() {
   // Attendre MongoDB et l’index unique avant d’accepter des inscriptions.
   await connectDB();
   await User.init();
+  await Report.init();
   await ensureFileIndexes();
+  await initializeDownloadCounts();
   app.listen(port, '127.0.0.1', (error) => {
     if (error) {
       console.error(`Impossible de démarrer Express sur le port ${port} : ${error.code}.`);

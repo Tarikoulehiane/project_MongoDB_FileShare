@@ -1,0 +1,187 @@
+:root {
+  color-scheme: light;
+  --navy: #071525;
+  --blue: #005BB5;
+  --teal: #00BFAE;
+  --paper: #F8FAFC;
+  --body: #526276;
+  --line: #CBD5E1;
+  font-family: Manrope, system-ui, sans-serif;
+  font-size: 16px;
+  color: var(--navy);
+  background: var(--paper);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+input, button { font: inherit; }
+button { cursor: pointer; }
+p, h1, h2 { margin: 0; }
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  padding: 34px clamp(36px, 5vw, 88px) 26px;
+  background: var(--navy);
+  color: white;
+}
+.brand {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -.045em;
+}
+.brand-icon {
+  width: 36px;
+  height: 38px;
+  display: grid;
+  place-content: center;
+}
+
+.hero-content {
+  width: 100%;
+  max-width: 760px;
+  margin-block: auto;
+  padding-top: clamp(48px, 8vh, 90px);
+}
+.hero h1 {
+  font-size: clamp(2.1rem, 4.15vw, 4.8rem);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -.058em;
+}
+.hero h1 span { color: var(--teal); }
+.hero p {
+  margin-top: 21px;
+  color: #c1cddd;
+  font-size: clamp(.97rem, 1.23vw, 1.19rem);
+  font-weight: 700;
+  line-height: 1.6;
+}
+.hero-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 48vh;
+  margin-top: 8px;
+  object-fit: contain;
+  /* Fond du PNG fondu dans le panneau, sans encadrement visible. */
+  mask-image: radial-gradient(ellipse 71% 70% at center, #000 44%, transparent 71%);
+}
+
+.auth {
+  display: grid;
+  place-items: center;
+  padding: 44px clamp(28px, 5vw, 80px);
+}
+.auth-content { width: min(100%, 400px); }
+.auth h2 {
+  font-size: clamp(2rem, 3.1vw, 3rem);
+  line-height: 1.12;
+  letter-spacing: -.055em;
+  font-weight: 800;
+}
+.auth-description {
+  margin: 11px 0 32px;
+  color: var(--body);
+  font-weight: 700;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+form { display: grid; gap: 19px; }
+.field { display: grid; gap: 8px; }
+.field label { font-size: .89rem; font-weight: 700; }
+.field input {
+  width: 100%;
+  min-height: 52px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 12px 15px;
+  background: white;
+  color: var(--navy);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.field input::placeholder { color: #617185; }
+.field input:focus {
+  border-color: var(--blue);
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(0 91 181 / 12%);
+}
+.password-field { position: relative; }
+.password-field input { padding-right: 54px; }
+.eye-button {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 4px 4px 4px auto;
+  width: 44px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--body);
+}
+.eye-button:hover { color: var(--blue); background: #f0f5fa; }
+.primary {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 5px;
+  border: 0;
+  border-radius: 9px;
+  padding: 12px 16px;
+  background: var(--navy);
+  color: white;
+  font-weight: 600;
+  transition: background-color 150ms ease;
+}
+.primary:hover:not(:disabled) { background: #13314e; }
+.primary:disabled { opacity: .68; cursor: wait; }
+.switch-mode {
+  margin-top: 25px;
+  text-align: center;
+  color: var(--body);
+  font-size: .9rem;
+  line-height: 1.6;
+}
+a { color: var(--blue); font-weight: 700; text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.feedback {
+  margin: -12px 0 18px;
+  border-left: 3px solid #087e74;
+  border-radius: 4px;
+  padding: 9px 12px;
+  color: #14554d;
+  background: #e7f6f3;
+  font-size: .88rem;
+  line-height: 1.5;
+}
+.feedback[data-error="true"] {
+  border-color: #a72731;
+  color: #842029;
+  background: #fcecee;
+}
+
+@media (max-width: 760px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .hero { padding: 22px 24px 14px; }
+  .hero-content { padding-top: 26px; }
+  .hero h1 { font-size: clamp(1.85rem, 6.9vw, 3.45rem); }
+  .hero p { margin-top: 12px; }
+  .hero-image { max-height: 215px; margin: 0; }
+  .auth { padding: 31px 24px 40px; }
+  .auth-description { margin-bottom: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
+}

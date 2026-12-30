@@ -12,8 +12,9 @@ const mongoose = require('mongoose');
 const app = require('../app');
 const connectDB = require('../config/db');
 const getJwtSecret = require('../config/jwt');
-const { deleteFile, ensureFileIndexes } = require('../services/gridfs');
+const { deleteFile, ensureFileIndexes, initializeDownloadCounts } = require('../services/gridfs');
 const User = require('../models/User');
+const Report = require('../models/Report');
 
 require('dotenv').config({ path: path.join(__dirname, '../.env'), quiet: true });
 
@@ -37,12 +38,14 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
       for await (const { _id } of files.find({ 'metadata.ownerId': { $in: accountIds } })) {
         await deleteFile(_id);
       }
+      await Report.deleteMany({ reporterId: { $in: accountIds } });
       await User.deleteMany({ _id: { $in: accountIds } });
     } finally {
       await mongoose.disconnect();
     }
   });
   await User.init();
+  await Report.init();
   await ensureFileIndexes();
   const passwordHash = await bcrypt.hash(randomUUID(), 12);
 
@@ -137,6 +140,21 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
     assert.equal((await request(other, `/${id}/download`)).status, 403);
   });
 
+  await t.test('réserve l’import aux utilisateurs et joint uniquement l’identité du propriétaire pour l’admin', async () => {
+    const form = new FormData();
+    form.set('file', new Blob(['test']), 'admin.txt');
+    assert.equal((await request(admin, '', { method: 'POST', body: form })).status, 403);
+    const adminFiles = await (await request(admin)).json();
+    const ownerRecord = await User.findById(accountIds[0]);
+    assert.deepEqual(adminFiles.find((file) => file._id === id).owner, {
+      nom: ownerRecord.nom, email: ownerRecord.email,
+    });
+    const userFiles = await (await request(owner)).json();
+    assert.equal(Object.hasOwn(userFiles.find((file) => file._id === id), 'owner'), false);
+    assert.equal(await mongoose.connection.db.collection('fs.files')
+      .countDocuments({ 'metadata.ownerId': accountIds[2] }), 0);
+  });
+
   await t.test('autorise la lecture publique mais réserve les mutations au propriétaire ou à l’admin', async () => {
     assert.equal((await patch(other, id, 'public')).status, 403);
     assert.equal((await patch(owner, id, 'invalid')).status, 400);
@@ -179,6 +197,51 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
       .countDocuments({ 'metadata.ownerId': accountIds[0] }), 0);
   });
 
+  await t.test('renomme uniquement le fichier du propriétaire sans changer son lien ni ses chunks', async () => {
+    const content = 'Contenu à conserver après renommage';
+    const form = new FormData();
+    form.set('file', new Blob([content]), 'avant.txt');
+    form.set('visibility', 'public');
+    const uploaded = await request(owner, '', { method: 'POST', body: form });
+    assert.equal(uploaded.status, 201);
+    const file = await uploaded.json();
+    const _id = new mongoose.Types.ObjectId(file._id);
+    const db = mongoose.connection.db;
+    const documents = db.collection('fs.files');
+    const chunks = db.collection('fs.chunks');
+    const findChunks = () => chunks.find({ files_id: _id }).sort({ n: 1 }).toArray();
+    const before = await documents.findOne({ _id });
+    const originalChunks = await findChunks();
+    assert.ok(originalChunks.length > 0);
+    const rename = (token, filename) => request(token, `/${file._id}/rename`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename }),
+    });
+
+    assert.equal((await rename(null, 'apres.txt')).status, 401);
+    assert.equal((await rename(other, 'apres.txt')).status, 403);
+    assert.equal((await rename(admin, 'apres.txt')).status, 403);
+    for (const invalid of ['', '../apres.txt', 'dossier\\apres.txt', 'apres\n.txt', 'apres.pdf',
+      'x'.repeat(252) + '.txt']) {
+      assert.equal((await rename(owner, invalid)).status, 400);
+    }
+    assert.deepEqual(await documents.findOne({ _id }), before);
+
+    const response = await rename(owner, 'apres.txt');
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ...file, filename: 'apres.txt' });
+    assert.deepEqual(await documents.findOne({ _id }), { ...before, filename: 'apres.txt' });
+    assert.deepEqual(await findChunks(), originalChunks);
+    const authenticated = await request(owner, `/${file._id}/download`);
+    const shared = await fetch(origin + file.shareUrl);
+    for (const download of [authenticated, shared]) {
+      assert.equal(download.status, 200);
+      assert.match(download.headers.get('content-disposition'), /^attachment; filename=(?:"apres\.txt"|apres\.txt)$/);
+      assert.deepEqual(Buffer.from(await download.arrayBuffer()), Buffer.from(content));
+    }
+  });
+
   await t.test('partage public sans jeton, puis révocation du même lien', async () => {
     const content = 'Contenu partagé par FileShare';
     const form = new FormData();
@@ -189,6 +252,20 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
     const shared = await uploaded.json();
     const sharePath = `/share/${shared._id}`;
     assert.equal(shared.shareUrl, sharePath);
+
+    // Le fichier public du propriétaire reste dans Mes fichiers, pas dans Fichiers publics.
+    const ownList = await request(owner, '?scope=own');
+    assert.equal(ownList.status, 200);
+    assert.ok((await ownList.json()).some((file) => file._id === shared._id));
+    const ownerPublicList = await request(owner, '?scope=public');
+    assert.equal(ownerPublicList.status, 200);
+    assert.ok(!(await ownerPublicList.json()).some((file) => file._id === shared._id));
+    const otherPublicList = await request(other, '?scope=public');
+    assert.equal(otherPublicList.status, 200);
+    assert.ok((await otherPublicList.json()).some((file) => file._id === shared._id));
+    const otherOwnList = await request(other, '?scope=own');
+    assert.equal(otherOwnList.status, 200);
+    assert.ok(!(await otherOwnList.json()).some((file) => file._id === shared._id));
 
     const list = await (await request(other)).json();
     assert.equal(list.find((file) => file._id === shared._id).shareUrl, sharePath);
@@ -206,6 +283,120 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
     assert.equal(await privateDownload.text(), content);
     const privateList = await (await request(owner)).json();
     assert.equal(Object.hasOwn(privateList.find((file) => file._id === shared._id), 'shareUrl'), false);
+  });
+
+  await t.test('compte seulement les téléchargements réussis, même simultanés', async () => {
+    const form = new FormData();
+    form.set('file', new Blob(['Compteur de test']), 'compteur.txt');
+    const uploaded = await request(owner, '', { method: 'POST', body: form });
+    assert.equal(uploaded.status, 201);
+    const file = await uploaded.json();
+    assert.equal(file.metadata.downloadCount, 0);
+    const files = mongoose.connection.db.collection('fs.files');
+    const _id = new mongoose.Types.ObjectId(file._id);
+    const count = async () => (await files.findOne({ _id })).metadata.downloadCount;
+    const downloadPath = `/${file._id}/download`;
+    const sharePath = origin + '/share/' + file._id;
+
+    assert.equal((await request(other, downloadPath)).status, 403);
+    assert.equal((await fetch(sharePath)).status, 404);
+    assert.equal((await request(owner, downloadPath, { method: 'HEAD' })).status, 200);
+    assert.ok(await listed(owner, file._id));
+    assert.equal(await count(), 0);
+
+    assert.equal((await patch(owner, file._id, 'public')).status, 200);
+    assert.equal((await fetch(sharePath, { method: 'HEAD' })).status, 200);
+    assert.equal(await count(), 0);
+    await Promise.all(Array.from({ length: 8 }, async (_, index) => {
+      const response = await (index % 2 ? fetch(sharePath) : request(owner, downloadPath));
+      assert.equal(response.status, 200);
+      assert.equal(await response.text(), 'Compteur de test');
+    }));
+    // Les incréments suivent la fin des flux HTTP, pas la réception des en-têtes.
+    await t.waitFor(async () => assert.equal(await count(), 8));
+    await initializeDownloadCounts();
+    assert.equal(await count(), 8);
+    await files.updateOne({ _id }, { $unset: { 'metadata.downloadCount': '' } });
+    await initializeDownloadCounts();
+    assert.equal(await count(), 0);
+  });
+
+  await t.test('signale un fichier public et conserve l’historique après modération', async () => {
+    const form = new FormData();
+    form.set('file', new Blob(['Document à examiner']), 'a-examiner.txt');
+    const uploaded = await request(owner, '', { method: 'POST', body: form });
+    assert.equal(uploaded.status, 201);
+    const file = await uploaded.json();
+    const chunks = mongoose.connection.db.collection('fs.chunks');
+    const chunkFilter = { files_id: new mongoose.Types.ObjectId(file._id) };
+    assert.ok(await chunks.countDocuments(chunkFilter) > 0);
+
+    function reportRequest(token, suffix, method, body) {
+      return fetch(origin + '/api/reports' + suffix, {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    }
+    const payload = { fileId: file._id, reason: 'dangerous' };
+    const submit = (token, body = payload) => reportRequest(token, '', 'POST', body);
+    const moderate = (token, id, status) => reportRequest(token, `/${id}/status`, 'PATCH', { status });
+    assert.equal((await submit(null)).status, 401);
+    assert.equal((await submit(other)).status, 404);
+    assert.equal((await submit(other, { ...payload, fileId: String(new mongoose.Types.ObjectId()) })).status, 404);
+    assert.equal((await submit(other, { ...payload, fileId: 'incorrect' })).status, 400);
+    assert.equal((await submit(other, { ...payload, reason: 'incorrect' })).status, 400);
+    assert.equal((await patch(owner, file._id, 'public')).status, 200);
+    assert.equal((await submit(owner)).status, 403);
+    assert.equal((await submit(other, { ...payload, reporterId: String(accountIds[0]) })).status, 400);
+
+    const attempts = await Promise.all([submit(other), submit(other)]);
+    assert.deepEqual(attempts.map(({ status }) => status).sort(), [201, 409]);
+    const report = await attempts.find(({ status }) => status === 201).json();
+    assert.equal(report.status, 'pending');
+    assert.equal(report.reporterId, String(accountIds[1]));
+    assert.equal((await reportRequest(other, '', 'GET')).status, 403);
+    assert.equal((await moderate(other, report._id, 'dismissed')).status, 403);
+    assert.equal((await request(other, `/${file._id}`, { method: 'DELETE' })).status, 403);
+
+    async function moderationList() {
+      const response = await reportRequest(admin, '', 'GET');
+      assert.equal(response.status, 200);
+      return response.json();
+    }
+    const joined = (await moderationList()).find((entry) => entry._id === report._id);
+    const identity = async (id) => {
+      const { nom, email } = await User.findById(id);
+      return { nom, email };
+    };
+    assert.equal(joined.file.filename, file.filename);
+    assert.deepEqual(joined.owner, await identity(accountIds[0]));
+    assert.deepEqual(joined.reporter, await identity(accountIds[1]));
+    assert.equal(Object.hasOwn(joined.file, 'passwordHash'), false);
+
+    const dismissed = await moderate(admin, report._id, 'dismissed');
+    assert.equal(dismissed.status, 200);
+    assert.ok((await dismissed.json()).resolvedAt);
+    assert.equal((await moderate(admin, report._id, 'dismissed')).status, 409);
+    assert.equal((await submit(other)).status, 409);
+    const review = await request(admin, `/${file._id}/download`);
+    assert.equal(review.status, 200);
+    assert.match(review.headers.get('content-disposition'), /^attachment/);
+    assert.equal(await review.text(), 'Document à examiner');
+
+    const thirdUser = await createAccount('user');
+    assert.equal((await submit(thirdUser)).status, 201);
+    assert.equal((await request(admin, `/${file._id}`, { method: 'DELETE' })).status, 204);
+    assert.equal(await chunks.countDocuments(chunkFilter), 0);
+    const history = (await moderationList()).filter((entry) => entry.fileId === file._id);
+    assert.equal(history.length, 2);
+    for (const entry of history) {
+      assert.equal(entry.status, 'resolved');
+      assert.ok(entry.resolvedAt);
+      assert.equal(entry.file, null);
+      assert.equal(entry.owner, null);
+      assert.ok(entry.reporter.email);
+    }
   });
 
   await t.test('refuse un fichier initialement privé et valide les identifiants du lien', async () => {

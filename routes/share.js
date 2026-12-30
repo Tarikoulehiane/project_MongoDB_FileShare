@@ -15,7 +15,7 @@ router.get('/:id', async (req, res) => {
   const file = await getPublicFileMetadata(id);
   if (!file) return res.status(404).json({ message: 'Fichier introuvable.' });
 
-  await sendFile(file, res);
+  await sendFile(file, req, res);
 });
 
 module.exports = router;

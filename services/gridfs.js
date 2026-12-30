@@ -36,7 +36,7 @@ async function storeFile(readable, { filename, ownerId, mimeType, visibility = '
   }
 
   const upload = bucket.openUploadStream(filename, {
-    metadata: { ownerId: owner, mimeType, visibility },
+    metadata: { ownerId: owner, mimeType, visibility, downloadCount: 0 },
   });
   try {
     await pipeline(readable, upload);
@@ -63,12 +63,36 @@ function openFileStream(fileId) {
   return getBucket().openDownloadStream(toObjectId(fileId));
 }
 
-function listFiles(user) {
+function listFiles(user, scope) {
+  const sort = { uploadDate: -1, _id: -1 };
+  if (user.role === 'admin') {
+    // Joindre uniquement les champs d’identité nécessaires à la supervision.
+    return filesCollection().aggregate([
+      { $sort: sort },
+      { $lookup: {
+        from: 'users',
+        localField: 'metadata.ownerId',
+        foreignField: '_id',
+        pipeline: [{ $project: { _id: 0, nom: 1, email: 1 } }],
+        as: 'owner',
+      } },
+      { $set: { owner: { $ifNull: [{ $first: '$owner' }, null] } } },
+    ]).toArray();
+  }
+  if (scope === 'own') {
+    return getBucket().find({ 'metadata.ownerId': user._id }, { sort }).toArray();
+  }
+  if (scope === 'public') {
+    return getBucket().find({
+      'metadata.visibility': 'public',
+      'metadata.ownerId': { $type: 'objectId', $ne: user._id },
+    }, { sort }).toArray();
+  }
   // Chaque branche du filtre dispose de son propre index MongoDB.
-  const filter = user.role === 'admin' ? {} : {
+  const filter = {
     $or: [{ 'metadata.ownerId': user._id }, { 'metadata.visibility': 'public' }],
   };
-  return getBucket().find(filter, { sort: { uploadDate: -1, _id: -1 } }).toArray();
+  return getBucket().find(filter, { sort }).toArray();
 }
 
 function filesCollection() {
@@ -81,6 +105,15 @@ function setVisibility(fileId, visibility) {
   return filesCollection().findOneAndUpdate(
     { _id: toObjectId(fileId) },
     { $set: { 'metadata.visibility': visibility } },
+    { returnDocument: 'after' }
+  );
+}
+
+function renameFile(fileId, ownerId, filename) {
+  // Le filtre d’écriture confirme le propriétaire ; seul le nom change.
+  return filesCollection().findOneAndUpdate(
+    { _id: toObjectId(fileId), 'metadata.ownerId': toObjectId(ownerId) },
+    { $set: { filename } },
     { returnDocument: 'after' }
   );
 }
@@ -106,7 +139,22 @@ function ensureFileIndexes() {
   ]);
 }
 
+function initializeDownloadCounts() {
+  return filesCollection().updateMany(
+    { 'metadata.downloadCount': { $exists: false } },
+    { $set: { 'metadata.downloadCount': 0 } }
+  );
+}
+
+function incrementDownloadCount(fileId) {
+  return filesCollection().updateOne(
+    { _id: toObjectId(fileId) },
+    { $inc: { 'metadata.downloadCount': 1 } }
+  );
+}
+
 module.exports = {
   storeFile, getFileMetadata, getPublicFileMetadata, openFileStream,
-  listFiles, setVisibility, deleteFile, ensureFileIndexes,
+  listFiles, setVisibility, renameFile, deleteFile, ensureFileIndexes,
+  initializeDownloadCounts, incrementDownloadCount,
 };

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071525">
+  <title>Connexion · ShareGuard</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+  <link rel="stylesheet" href="/css/auth.css">
+  <script type="module" src="/js/auth.js"></script>
+</head>
+<body>
+  <main class="layout">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="brand">
+        <span class="brand-icon"><img src="/assets/images/logo-icon.png" alt="" width="54" height="54"></span>
+        ShareGuard
+      </div>
+      <div class="hero-content">
+        <h1 id="hero-title">Partagez librement.<br><span>Gardez le contrôle.</span></h1>
+        <p>Stockez et partagez vos fichiers en toute simplicité.</p>
+        <img class="hero-image" src="/assets/images/hero-illustration.png" alt="" width="1448" height="1086" fetchpriority="high">
+      </div>
+    </section>
+
+    <section class="auth" aria-labelledby="auth-title">
+      <div class="auth-content">
+        <h2 id="auth-title" tabindex="-1">Connexion</h2>
+        <p id="auth-description" class="auth-description">Accédez à votre espace ShareGuard.</p>
+        <p id="feedback" class="feedback" role="status" hidden></p>
+
+        <form id="auth-form" method="post" action="/api/auth/login" aria-describedby="feedback">
+          <div id="name-field" class="field" hidden>
+            <label for="name">Nom</label>
+            <input id="name" name="nom" autocomplete="name" placeholder="Votre nom" disabled>
+          </div>
+          <div class="field">
+            <label for="email">Adresse e-mail</label>
+            <input id="email" name="email" type="email" autocomplete="email" placeholder="email@exemple.com" required>
+          </div>
+          <div class="field">
+            <label for="password">Mot de passe</label>
+            <div class="password-field">
+              <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Votre mot de passe" required>
+              <button id="toggle-password" class="eye-button" type="button" aria-label="Afficher le mot de passe" aria-controls="password">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/>
+                  <circle cx="12" cy="12" r="2.5"/>
+                  <path id="eye-slash" d="m4 4 16 16" style="display:none"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <button id="submit" class="primary" type="submit">Se connecter</button>
+        </form>
+
+        <p id="switch-mode" class="switch-mode"><span id="switch-label">Pas encore de compte ?</span> <a id="switch-link" href="#inscription">Créer un compte</a></p>
+        <noscript><p>Activez JavaScript pour vous connecter ou créer un compte.</p></noscript>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
