@@ -3,6 +3,7 @@ import { confirmAction, setBusy, toast } from './interactions.js';
 
 const element = (id) => document.getElementById(id);
 const navigation = element('navigation');
+const sidebar = navigation.closest('.sidebar');
 const search = element('search');
 const rows = element('rows');
 const uploadDialog = element('upload-dialog');
@@ -400,7 +401,7 @@ function selectView(selected) {
   element('reports-list').hidden = !isReportsView;
   element('profile-panel').hidden = !isProfileView;
   element('import').hidden = account.role !== 'user' || view !== 'own';
-  for (const button of navigation.querySelectorAll('button[data-view]')) {
+  for (const button of sidebar.querySelectorAll('button[data-view]')) {
     if (button.dataset.view === view) {
       button.setAttribute('aria-current', 'page');
       element('title').textContent = isReportsView ? 'Signalements' : button.textContent;
@@ -630,7 +631,7 @@ element('rename-form').addEventListener('submit', async (event) => {
   }
 });
 search.addEventListener('input', render);
-navigation.addEventListener('click', (event) => {
+sidebar.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-view]');
   if (button && !button.hidden) selectView(button.dataset.view);
 });
@@ -682,7 +683,7 @@ async function start() {
     renderAccountName();
     element('total-label').textContent = 'Total des fichiers';
     element('owner-heading').hidden = !isAdmin;
-    for (const button of navigation.querySelectorAll('button[data-view]')) {
+    for (const button of sidebar.querySelectorAll('button[data-view]')) {
       button.hidden = button.dataset.view !== 'profile' && isAdmin !== ['all', 'reports'].includes(button.dataset.view);
     }
     element('workspace').hidden = navigation.hidden = false;

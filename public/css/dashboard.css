@@ -19,7 +19,8 @@ button:disabled { cursor:wait; opacity:.6; }
 }
 .brand { display:flex; align-items:center; font-size:1.32rem; font-weight:800; letter-spacing:-.05em; }
 .brand img { flex:none; }
-.sidebar nav { display:grid; gap:6px; }
+.sidebar nav, .sidebar-account { display:grid; gap:6px; }
+.sidebar-account { position:relative; margin-top:auto; }
 .sidebar button {
   min-height:44px; padding:9px 13px; border:0; border-radius:8px;
   background:transparent; color:#e5edf6; text-align:left; font-weight:700; font-size:.9rem;
@@ -31,11 +32,11 @@ button:disabled { cursor:wait; opacity:.6; }
 #pending-reports { margin-left:auto; padding:1px 6px; border-radius:8px; background:#1d3b4b; color:#9cece4; }
 .sidebar button:focus-visible { outline-color:var(--teal); }
 .sidebar .logout {
-  position:relative; display:flex; align-items:center; gap:9px;
-  margin-top:auto; color:#fecaca; background:rgb(127 29 29 / 28%);
+  display:flex; align-items:center; gap:9px;
+  color:#fecaca; background:rgb(127 29 29 / 28%);
   cursor:pointer; transition:background-color 150ms ease, color 150ms ease;
 }
-.sidebar .logout::before {
+.sidebar-account::before {
   content:""; position:absolute; inset:-12px 0 auto;
   border-top:1px solid rgb(229 237 246 / 12%);
 }
@@ -116,7 +117,7 @@ progress { width:100%; accent-color:#087e74; }
   .shell { grid-template-columns:minmax(0, 1fr); }
   .sidebar { display:grid; grid-template-columns:1fr auto; gap:7px; padding:10px 14px; }
   .sidebar nav { display:flex; grid-column:1 / -1; grid-row:2; flex-wrap:wrap; }
-  .sidebar .logout { margin-top:10px; grid-column:1 / -1; grid-row:3; }
+  .sidebar-account { margin-top:10px; grid-column:1 / -1; grid-row:3; }
   main { padding:21px 14px; }
   .stats { gap:8px; }
   .stats div { padding:11px 12px; }
