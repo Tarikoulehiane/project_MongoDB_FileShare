@@ -10,6 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
   <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/interactions.css">
   <script type="module" src="/js/dashboard.js"></script>
 </head>
 <body>
@@ -24,6 +25,10 @@
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22V3m0 1c5-4 9 4 16 0v11c-7 4-11-4-16 0"/></svg>
           Signalements <span id="pending-reports" aria-label="Signalements en attente">—</span>
         </button>
+        <button type="button" class="profile-navigation" data-view="profile" hidden>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg>
+          Mon profil
+        </button>
       </nav>
       <button class="logout" id="logout" type="button">
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -34,7 +39,7 @@
     </aside>
 
     <main>
-      <p class="status" id="status" role="status">Vérification de la session…</p>
+      <p id="session-state" role="status">Vérification de la session…</p>
       <div id="workspace" hidden>
         <header class="heading">
           <div>
@@ -70,6 +75,38 @@
             </table>
           </div>
         </section>
+        <div id="profile-panel" hidden>
+          <section class="files profile-section" aria-labelledby="personal-heading">
+            <h2 id="personal-heading">Informations personnelles</h2>
+            <form id="profile-form">
+              <label for="profile-name">Nom complet</label>
+              <input id="profile-name" name="nom" autocomplete="name" required>
+              <label for="profile-email">Adresse e-mail</label>
+              <input id="profile-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+              <div id="profile-email-verify" class="profile-verify" hidden>
+                <label for="profile-email-password">Mot de passe actuel</label>
+                <div class="profile-password"><input id="profile-email-password" name="currentPassword" type="password" autocomplete="current-password">
+                  <button class="secondary" type="button" data-password-toggle="profile-email-password">Afficher</button></div>
+              </div>
+              <button class="primary" type="submit">Enregistrer les modifications</button>
+            </form>
+          </section>
+          <section class="files profile-section" aria-labelledby="password-heading">
+            <h2 id="password-heading">Modification du mot de passe</h2>
+            <form id="profile-password-form">
+              <label for="profile-current">Mot de passe actuel</label>
+              <div class="profile-password"><input id="profile-current" name="currentPassword" type="password" autocomplete="current-password" required>
+                <button class="secondary" type="button" data-password-toggle="profile-current">Afficher</button></div>
+              <label for="profile-new">Nouveau mot de passe</label>
+              <div class="profile-password"><input id="profile-new" name="newPassword" type="password" autocomplete="new-password" required>
+                <button class="secondary" type="button" data-password-toggle="profile-new">Afficher</button></div>
+              <label for="profile-confirm">Confirmer le nouveau mot de passe</label>
+              <div class="profile-password"><input id="profile-confirm" type="password" autocomplete="new-password" required>
+                <button class="secondary" type="button" data-password-toggle="profile-confirm">Afficher</button></div>
+              <button class="primary" type="submit">Modifier le mot de passe</button>
+            </form>
+          </section>
+        </div>
         <section class="files" id="reports-list" aria-label="Signalements de fichiers" hidden>
           <p id="reports-state" class="empty" role="status">Chargement des signalements…</p>
           <div id="reports-scroll" class="table-scroll" tabindex="0" role="region" aria-label="Tableau des signalements" hidden>

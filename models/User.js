@@ -16,6 +16,14 @@ const userSchema = new mongoose.Schema(
       // Refuser les mots de passe en clair lors de la validation Mongoose.
       match: /^\$2[aby]\$(?:0[4-9]|[12][0-9]|3[01])\$[./A-Za-z0-9]{53}$/,
     },
+    tokenVersion: { type: Number, default: 0, select: false },
+    passwordReset: {
+      type: new mongoose.Schema({
+        tokenHash: { type: String, required: true },
+        expiresAt: { type: Date, required: true },
+      }, { _id: false }),
+      select: false,
+    },
     role: {
       type: String,
       enum: ['admin', 'user'],
@@ -31,5 +39,6 @@ const userSchema = new mongoose.Schema(
 
 // L’unicité est garantie par MongoDB, pas par la validation Mongoose.
 userSchema.index({ email: 1 }, { unique: true });
+userSchema.index({ 'passwordReset.tokenHash': 1 }, { sparse: true });
 
 module.exports = mongoose.model('User', userSchema);

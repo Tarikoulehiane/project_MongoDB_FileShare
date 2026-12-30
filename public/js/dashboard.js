@@ -1,7 +1,7 @@
 import { expiresAt, sessionKey } from './session.js';
+import { confirmAction, setBusy, toast } from './interactions.js';
 
 const element = (id) => document.getElementById(id);
-const status = element('status');
 const navigation = element('navigation');
 const search = element('search');
 const rows = element('rows');
@@ -131,13 +131,14 @@ function appendAction(cell, iconName, label, handler) {
   if (iconName === 'trash') button.classList.add('danger');
   button.append(actionIcon(iconName));
   button.addEventListener('click', async () => {
-    button.disabled = true;
+    setBusy(button, true);
     try {
       await handler();
     } catch (error) {
-      if (!leaving) message(status, error.message, true);
+      if (!leaving) toast('error', 'Action impossible', error.message);
     } finally {
-      button.disabled = false;
+      setBusy(button, false);
+      if (button.isConnected && document.activeElement === document.body) button.focus();
     }
   });
   cell.append(button);
@@ -154,32 +155,47 @@ async function download(file, refreshFiles = true) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  if (refreshFiles && view !== 'reports') await loadFiles('', file);
+  toast('success', 'Téléchargement lancé !', file.filename);
+  if (refreshFiles && view !== 'reports') await loadFiles(file);
 }
 
 async function copyLink(file) {
   if (!navigator.clipboard) throw new Error('Le navigateur ne permet pas de copier le lien ici.');
   await navigator.clipboard.writeText(new URL(file.shareUrl, location.origin).href);
-  message(status, 'Lien de partage copié.');
+  fileSuccess('Lien copié !', 'Le lien de partage est dans le presse-papiers.');
+}
+
+function fileSuccess(title, message) {
+  toast('success', title, message, { variant: 'success-card' });
 }
 
 async function changeVisibility(file) {
+  const makePrivate = isPublic(file);
   await api(`/api/files/${file._id}/visibility`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ visibility: isPublic(file) ? 'private' : 'public' }),
+    body: JSON.stringify({ visibility: makePrivate ? 'private' : 'public' }),
   });
-  await loadFiles('Visibilité mise à jour.');
+  fileSuccess(makePrivate ? 'Fichier rendu privé !' : 'Fichier publié !', file.filename);
+  await loadFiles();
 }
 
-async function removeFile(file) {
-  if (!confirm(`Supprimer « ${file.filename} » ? Cette action est définitive.`)) return;
+async function removeFile(file, reported = false) {
+  const accepted = await confirmAction({
+    title: reported ? 'Supprimer le fichier signalé ?' : 'Supprimer le fichier ?',
+    message: reported
+      ? `« ${file.filename} » sera supprimé définitivement et les signalements associés seront résolus.`
+      : `« ${file.filename} » sera supprimé définitivement.`,
+    type: 'trash',
+    confirmLabel: 'Oui, supprimer',
+  });
+  if (!accepted) return;
   await api(`/api/files/${file._id}`, { method: 'DELETE' });
+  fileSuccess('Fichier supprimé !', reported ? 'Signalement traité !' : file.filename);
   if (view === 'reports') {
     await loadReports();
-    message(status, 'Fichier supprimé.');
   } else {
-    await loadFiles('Fichier supprimé.');
+    await loadFiles();
     if (account.role === 'admin') await loadReports();
   }
 }
@@ -216,11 +232,11 @@ function reportRow(report) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'dismissed' }),
       });
+      fileSuccess('Signalement rejeté !', 'Le fichier reste disponible.');
       await loadReports();
-      message(status, 'Signalement rejeté.');
     });
   }
-  if (report.file) appendAction(actions, 'trash', 'Supprimer le fichier', () => removeFile(report.file));
+  if (report.file) appendAction(actions, 'trash', 'Supprimer le fichier', () => removeFile(report.file, true));
   const cell = row.insertCell();
   if (actions.childElementCount) cell.append(actions);
   else cell.textContent = '—';
@@ -338,12 +354,11 @@ function render() {
     : view === 'public' ? 'Aucun fichier public.' : 'Aucun fichier à afficher.';
 }
 
-async function loadFiles(success = '', downloadedFile = null) {
-  if (view === 'reports') return;
+async function loadFiles(downloadedFile = null) {
+  if (view === 'reports' || view === 'profile') return;
   const request = ++listRequest;
   const endpoint = view === 'all' ? '/api/files' : `/api/files?scope=${view}`;
   loading = true;
-  message(status, 'Chargement des fichiers…');
   render();
   try {
     let result = await (await api(endpoint)).json();
@@ -358,12 +373,11 @@ async function loadFiles(success = '', downloadedFile = null) {
     if (request !== listRequest) return;
     files = result;
     loaded = true;
-    message(status, success);
   } catch (error) {
     if (request !== listRequest) return;
     loaded = false;
     files = [];
-    if (!leaving) message(status, error.message, true);
+    if (!leaving) toast('error', 'Liste indisponible', error.message);
   } finally {
     if (request === listRequest) {
       loading = false;
@@ -377,12 +391,14 @@ function selectView(selected) {
   view = selected;
   const isPublicView = view === 'public';
   const isReportsView = view === 'reports';
-  element('file-stats').hidden = isPublicView || isReportsView;
-  element('file-list').hidden = isReportsView;
+  const isProfileView = view === 'profile';
+  element('file-stats').hidden = isPublicView || isReportsView || isProfileView;
+  element('file-list').hidden = isReportsView || isProfileView;
   element('file-list').classList.toggle('public-list', isPublicView);
   element('table-title').hidden = isPublicView;
   element('visibility-heading').hidden = isPublicView;
   element('reports-list').hidden = !isReportsView;
+  element('profile-panel').hidden = !isProfileView;
   element('import').hidden = account.role !== 'user' || view !== 'own';
   for (const button of navigation.querySelectorAll('button[data-view]')) {
     if (button.dataset.view === view) {
@@ -393,11 +409,16 @@ function selectView(selected) {
     }
   }
   search.value = '';
+  if (isProfileView) {
+    listRequest += 1;
+    loading = false;
+    renderProfile();
+    return;
+  }
   if (isReportsView) {
     // Invalider une requête de fichiers encore en cours quand on quitte sa vue.
     listRequest += 1;
     loading = false;
-    message(status);
     loadReports();
     return;
   }
@@ -410,6 +431,105 @@ function selectView(selected) {
   render();
   if (!loaded && !loading) loadFiles();
 }
+
+function renderAccountName() {
+  element('account').textContent = account.role === 'admin'
+    ? `${account.nom} · ${account.email}` : account.nom;
+}
+
+function emailChanged() {
+  return element('profile-email').value.trim() !== account.email;
+}
+
+function updateEmailVerification() {
+  const changed = emailChanged();
+  element('profile-email-verify').hidden = !changed;
+  element('profile-email-password').required = changed;
+  element('profile-email-password').disabled = !changed;
+}
+
+function renderProfile() {
+  element('profile-name').value = account.nom;
+  element('profile-email').value = account.email;
+  element('profile-email-password').value = '';
+  updateEmailVerification();
+}
+
+function updateAccount(path, data) {
+  return api('/api/auth/' + path, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+}
+
+element('profile-email').addEventListener('input', updateEmailVerification);
+for (const button of document.querySelectorAll('[data-password-toggle]')) {
+  const input = element(button.dataset.passwordToggle);
+  const field = document.querySelector(`label[for="${input.id}"]`).textContent;
+  button.setAttribute('aria-controls', input.id);
+  button.setAttribute('aria-label', `Afficher : ${field}`);
+  button.addEventListener('click', () => {
+    const visible = input.type === 'password';
+    input.type = visible ? 'text' : 'password';
+    button.textContent = visible ? 'Masquer' : 'Afficher';
+    button.setAttribute('aria-label', `${button.textContent} : ${field}`);
+  });
+}
+
+element('profile-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  if (button.disabled) return;
+  const data = { nom: element('profile-name').value.trim() };
+  if (emailChanged()) {
+    data.email = element('profile-email').value.trim();
+    data.currentPassword = element('profile-email-password').value;
+    if (!(await confirmAction({
+      title: 'Modifier l’adresse e-mail ?',
+      message: 'La nouvelle adresse sera utilisée pour vous connecter et récupérer votre compte.',
+      type: 'info',
+    }))) return;
+  }
+  setBusy(button, true);
+  try {
+    account = await (await updateAccount('profile', data)).json();
+    renderAccountName();
+    renderProfile();
+    fileSuccess('Profil mis à jour !', 'Vos informations personnelles ont été enregistrées.');
+  } catch (error) {
+    if (!leaving) toast('error', 'Modification impossible', error.message);
+  } finally {
+    element('profile-email-password').value = '';
+    setBusy(button, false);
+  }
+});
+
+element('profile-password-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  if (button.disabled) return;
+  const newPassword = element('profile-new').value;
+  if (newPassword !== element('profile-confirm').value || new TextEncoder().encode(newPassword).length > 72) {
+    toast('error', 'Mot de passe invalide', 'Les mots de passe doivent correspondre et contenir au plus 72 octets.');
+    return;
+  }
+  if (!(await confirmAction({
+    title: 'Modifier le mot de passe ?',
+    message: 'Vos sessions actives seront fermées. Vous devrez vous reconnecter.',
+    type: 'info',
+  }))) return;
+  setBusy(button, true);
+  try {
+    await updateAccount('password', { currentPassword: element('profile-current').value, newPassword });
+    event.target.reset();
+    leave('password-changed');
+  } catch (error) {
+    if (!leaving) toast('error', 'Modification impossible', error.message);
+  } finally {
+    setBusy(button, false);
+  }
+});
 
 function upload(data) {
   return new Promise((resolve, reject) => {
@@ -433,7 +553,13 @@ function upload(data) {
   });
 }
 
-element('logout').addEventListener('click', () => leave('logout'));
+element('logout').addEventListener('click', async () => {
+  if (await confirmAction({
+    title: 'Se déconnecter ?',
+    message: 'Vous devrez vous reconnecter pour accéder à vos fichiers.',
+    type: 'logout',
+  })) leave('logout');
+});
 cancelReport.addEventListener('click', () => reportDialog.close());
 reportDialog.addEventListener('cancel', (event) => {
   if (submitReport.disabled) event.preventDefault();
@@ -441,7 +567,8 @@ reportDialog.addEventListener('cancel', (event) => {
 reportForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!reportTarget || submitReport.disabled) return;
-  submitReport.disabled = cancelReport.disabled = true;
+  setBusy(submitReport, true);
+  cancelReport.disabled = true;
   try {
     await api('/api/reports', {
       method: 'POST',
@@ -451,18 +578,19 @@ reportForm.addEventListener('submit', async (event) => {
     reportedFiles.add(reportTarget);
     reportDialog.close();
     render();
-    message(status, 'Signalement envoyé.');
+    fileSuccess('Signalement envoyé !', 'Il est en attente de traitement.');
   } catch (error) {
     if (error.status === 409) {
       reportedFiles.add(reportTarget);
       reportDialog.close();
       render();
-      message(status, error.message, true);
+      toast('error', 'Signalement déjà envoyé', error.message);
     } else if (!leaving) {
       message(element('report-feedback'), error.message, true);
     }
   } finally {
-    submitReport.disabled = cancelReport.disabled = false;
+    setBusy(submitReport, false);
+    cancelReport.disabled = false;
   }
 });
 cancelRename.addEventListener('click', () => renameDialog.close());
@@ -480,7 +608,8 @@ element('rename-form').addEventListener('submit', async (event) => {
   }
 
   const id = renameTarget._id;
-  submitRename.disabled = cancelRename.disabled = true;
+  setBusy(submitRename, true);
+  cancelRename.disabled = true;
   message(renameStatus, 'Enregistrement…');
   try {
     const response = await api(`/api/files/${id}/rename`, {
@@ -492,11 +621,12 @@ element('rename-form').addEventListener('submit', async (event) => {
     files = files.map((file) => file._id === id ? { ...file, filename: updated.filename } : file);
     renameDialog.close();
     render();
-    message(status, 'Fichier renommé.');
+    fileSuccess('Fichier renommé !', updated.filename);
   } catch (error) {
     if (!leaving) message(renameStatus, error.message, true);
   } finally {
-    submitRename.disabled = cancelRename.disabled = false;
+    setBusy(submitRename, false);
+    cancelRename.disabled = false;
   }
 });
 search.addEventListener('input', render);
@@ -518,7 +648,8 @@ uploadDialog.addEventListener('cancel', (event) => {
 uploadForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (uploading || account?.role !== 'user' || view !== 'own' || !checkSession()) return;
-  uploading = uploadButton.disabled = cancelImport.disabled = true;
+  uploading = cancelImport.disabled = true;
+  setBusy(uploadButton, true);
   uploadProgress.hidden = false;
   uploadProgress.removeAttribute('value');
   message(uploadStatus, 'Transfert en cours…');
@@ -526,11 +657,13 @@ uploadForm.addEventListener('submit', async (event) => {
     await upload(new FormData(uploadForm));
     uploadDialog.close();
     if (view !== 'own') selectView('own');
-    await loadFiles('Fichier importé.');
+    fileSuccess('Fichier importé !', 'Le fichier est disponible dans Mes fichiers.');
+    await loadFiles();
   } catch (error) {
     if (!leaving) message(uploadStatus, error.message, true);
   } finally {
-    uploading = uploadButton.disabled = cancelImport.disabled = false;
+    uploading = cancelImport.disabled = false;
+    setBusy(uploadButton, false);
     uploadProgress.hidden = true;
   }
 });
@@ -546,18 +679,25 @@ async function start() {
     const isAdmin = account.role === 'admin';
     document.title = `${isAdmin ? 'Administration' : 'Mes fichiers'} · ShareGuard`;
     history.replaceState(null, '', isAdmin ? '/dashboard.html#administration' : '/dashboard.html');
-    element('account').textContent = isAdmin
-      ? `${account.nom} · ${account.email}` : account.nom;
+    renderAccountName();
     element('total-label').textContent = 'Total des fichiers';
     element('owner-heading').hidden = !isAdmin;
     for (const button of navigation.querySelectorAll('button[data-view]')) {
-      button.hidden = isAdmin !== ['all', 'reports'].includes(button.dataset.view);
+      button.hidden = button.dataset.view !== 'profile' && isAdmin !== ['all', 'reports'].includes(button.dataset.view);
     }
     element('workspace').hidden = navigation.hidden = false;
+    element('session-state').hidden = true;
     selectView(isAdmin ? 'all' : 'own');
     if (isAdmin) loadReports();
+    if (sessionStorage.getItem('shareguard.login-confirmed') === '1') {
+      sessionStorage.removeItem('shareguard.login-confirmed');
+      toast('success', 'Connexion réussie !', `Bienvenue, ${account.nom}.`, { position: 'top-center' });
+    }
   } catch (error) {
-    if (!leaving) message(status, error.message, true);
+    if (!leaving) {
+      element('session-state').textContent = 'Session indisponible.';
+      toast('error', 'Session indisponible', error.message);
+    }
   }
 }
 

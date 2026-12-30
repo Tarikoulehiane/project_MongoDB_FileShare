@@ -10,6 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
   <link rel="stylesheet" href="/css/auth.css">
+  <link rel="stylesheet" href="/css/interactions.css">
   <script type="module" src="/js/auth.js"></script>
 </head>
 <body>
@@ -30,9 +31,8 @@
       <div class="auth-content">
         <h2 id="auth-title" tabindex="-1">Connexion</h2>
         <p id="auth-description" class="auth-description">Accédez à votre espace ShareGuard.</p>
-        <p id="feedback" class="feedback" role="status" hidden></p>
 
-        <form id="auth-form" method="post" action="/api/auth/login" aria-describedby="feedback">
+        <form id="auth-form" method="post" action="/api/auth/login">
           <div id="name-field" class="field" hidden>
             <label for="name">Nom</label>
             <input id="name" name="nom" autocomplete="name" placeholder="Votre nom" disabled>
@@ -54,9 +54,26 @@
               </button>
             </div>
           </div>
+          <a id="forgot-link" class="forgot-link" href="#mot-de-passe-oublie">Mot de passe oublié ?</a>
           <button id="submit" class="primary" type="submit">Se connecter</button>
         </form>
 
+        <form id="forgot-form" method="post" action="/api/auth/forgot-password" hidden>
+          <div class="field"><label for="recovery-email">Adresse e-mail</label>
+            <input id="recovery-email" type="email" name="email" autocomplete="email" required>
+          </div>
+          <button class="primary" type="submit">Envoyer le lien</button>
+        </form>
+        <form id="reset-form" method="post" action="/api/auth/reset-password" hidden>
+          <div class="field"><label for="reset-password">Nouveau mot de passe</label>
+            <input id="reset-password" type="password" name="newPassword" autocomplete="new-password" required>
+          </div>
+          <div class="field"><label for="reset-confirmation">Confirmer le nouveau mot de passe</label>
+            <input id="reset-confirmation" type="password" autocomplete="new-password" required>
+          </div>
+          <button class="primary" type="submit">Réinitialiser le mot de passe</button>
+        </form>
+        <p id="recovery-back" class="switch-mode" hidden><a href="#connexion">Retour à la connexion</a></p>
         <p id="switch-mode" class="switch-mode"><span id="switch-label">Pas encore de compte ?</span> <a id="switch-link" href="#inscription">Créer un compte</a></p>
         <noscript><p>Activez JavaScript pour vous connecter ou créer un compte.</p></noscript>
       </div>

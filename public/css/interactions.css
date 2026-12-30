@@ -1,0 +1,74 @@
+.sg-toast-stack {
+  position:fixed; z-index:20; top:50%; left:50%;
+  transform:translate(-50%, -50%); width:min(390px, calc(100% - 32px));
+  display:grid; gap:10px; pointer-events:none;
+}
+.sg-toast-stack[data-position="top-center"] { top:24px; transform:translateX(-50%); }
+.sg-toast {
+  --sg-tone:#005bb5; --sg-tint:#edf5fa;
+  display:grid; grid-template-columns:24px minmax(0, 1fr); gap:12px;
+  position:relative; overflow:hidden; padding:15px 16px 18px;
+  border:1px solid #dce5ee; border-radius:12px; background:#fff;
+  color:#071525; box-shadow:0 12px 32px rgb(7 21 37 / 16%);
+  animation:sg-enter 180ms ease-out both;
+}
+.sg-toast[data-type="success"] { --sg-tone:#087e74; --sg-tint:#e7f6f3; }
+.sg-toast[data-type="error"] { --sg-tone:#a52a38; --sg-tint:#fcecee; }
+.sg-toast strong { display:block; color:var(--sg-tone); font-size:1rem; }
+.sg-toast p { margin:4px 0 0; color:#4c5f74; font-size:.875rem; line-height:1.45; overflow-wrap:anywhere; }
+.sg-toast svg, .sg-confirm svg { width:24px; height:24px; padding:3px; border-radius:6px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.sg-toast svg { color:var(--sg-tone); background:var(--sg-tint); animation:sg-icon 220ms ease-out both; }
+.sg-toast-progress { position:absolute; inset:auto 0 0; height:3px; background:var(--sg-tone); transform-origin:left; animation:sg-countdown var(--sg-lifetime) linear both; }
+.sg-toast.sg-toast-exit { animation:sg-exit 160ms ease-in both; }
+
+#toast-stack-success-card { width:min(300px, calc(100% - 32px)); }
+.sg-toast.sg-toast-card {
+  grid-template-columns:minmax(0, 1fr); justify-items:center; gap:12px;
+  padding:23px 19px; border-radius:16px; text-align:center;
+  box-shadow:0 10px 28px rgb(7 21 37 / 12%);
+}
+.sg-toast.sg-toast-card svg {
+  width:58px; height:58px; padding:13px; border-radius:50%;
+  color:#188044; background:#e6f6eb;
+}
+.sg-toast.sg-toast-card strong { color:#071525; }
+
+.sg-confirm {
+  box-sizing:border-box; width:min(400px, calc(100% - 28px)); padding:23px;
+  border:1px solid #dce5ee; border-radius:13px; background:#fff; color:#071525;
+}
+.sg-confirm form { display:grid; gap:10px; }
+.sg-confirm svg { color:#a52a38; background:#fcecee; width:29px; height:29px; }
+.sg-confirm h2 { margin:0; font-size:1.24rem; font-weight:800; }
+.sg-confirm p { margin:0; color:#4c5f74; line-height:1.5; overflow-wrap:anywhere; }
+.sg-confirm-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:9px; }
+.sg-confirm button {
+  min-height:42px; padding:8px 14px; border:1px solid #dce5ee; border-radius:8px;
+  font-weight:600; background:#fff; color:#071525; transition:background-color 150ms ease;
+}
+.sg-confirm button:hover { background:#edf5fa; }
+.sg-confirm button[value="confirm"] { background:#a52a38; border-color:transparent; color:white; }
+.sg-confirm button[value="confirm"]:hover { background:#81222d; }
+.sg-confirm button:focus-visible { outline:2px solid #005bb5; outline-offset:3px; }
+dialog[open] { animation:sg-enter 170ms ease-out both; }
+dialog::backdrop { background:rgb(7 21 37 / 68%); }
+.sidebar button { transition:background-color 150ms ease, color 150ms ease; }
+button[aria-busy="true"]:not(.actions button)::before,
+.actions button[aria-busy="true"]::after {
+  content:""; display:inline-block; width:.95em; height:.95em;
+  border:2px solid currentColor; border-right-color:transparent;
+  border-radius:50%; vertical-align:-.12em; animation:sg-spin 720ms linear infinite;
+}
+button[aria-busy="true"]:not(.actions button)::before { margin-inline-end:.55em; }
+.actions button[aria-busy="true"] svg { display:none; }
+
+@keyframes sg-enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@keyframes sg-exit { to { opacity:0; transform:translateY(-6px); } }
+@keyframes sg-icon { from { opacity:0; transform:scale(.86); } to { opacity:1; transform:scale(1); } }
+@keyframes sg-countdown { to { transform:scaleX(0); } }
+@keyframes sg-spin { to { transform:rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .sg-toast, .sg-toast.sg-toast-exit, .sg-toast svg, .sg-toast-progress, dialog[open],
+  button[aria-busy="true"]::before, button[aria-busy="true"]::after { animation:none !important; }
+  .sg-confirm button, .sidebar button { transition:none; }
+}

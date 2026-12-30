@@ -16,15 +16,20 @@ async function authenticate(req, res, next) {
   } catch {
     return res.status(401).json({ message: 'Jeton invalide ou expiré.' });
   }
-  if (!mongoose.isObjectIdOrHexString(payload.sub)) {
+  if (!mongoose.isObjectIdOrHexString(payload?.sub)) {
     return res.status(401).json({ message: 'Jeton invalide.' });
   }
 
   // Relire le compte et son rôle actuel, sans récupérer le hachage.
-  const user = await User.findById(payload.sub).select('_id nom email role createdAt').lean();
+  const user = await User.findById(payload.sub).select('_id nom email role createdAt +tokenVersion').lean();
   if (!user) {
     return res.status(401).json({ message: 'Compte introuvable.' });
   }
+  // Les anciens comptes et JWT sans version restent valables jusqu’au premier changement.
+  if ((payload.ver ?? 0) !== (user.tokenVersion ?? 0)) {
+    return res.status(401).json({ message: 'Session révoquée. Reconnectez-vous.' });
+  }
+  delete user.tokenVersion;
   req.user = user;
   next();
 }

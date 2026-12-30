@@ -30,15 +30,14 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
   process.env.MAX_UPLOAD_MIB = '18';
   const secret = getJwtSecret();
   const accountIds = [];
+  const fileIds = [];
+  const reportIds = [];
   await connectDB();
   t.after(async () => {
     try {
-      // Les propriétaires générés pour ce test ne peuvent référencer aucun fichier préexistant.
-      const files = mongoose.connection.db.collection('fs.files');
-      for await (const { _id } of files.find({ 'metadata.ownerId': { $in: accountIds } })) {
-        await deleteFile(_id);
-      }
-      await Report.deleteMany({ reporterId: { $in: accountIds } });
+      // Ne nettoyer que les identifiants renvoyés par les créations de cette suite.
+      for (const fileId of fileIds) await deleteFile(fileId);
+      await Report.deleteMany({ _id: { $in: reportIds } });
       await User.deleteMany({ _id: { $in: accountIds } });
     } finally {
       await mongoose.disconnect();
@@ -75,11 +74,15 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
     await rmdir(directory);
   });
 
-  function request(token, suffix = '', options = {}) {
-    return fetch(base + suffix, {
+  async function request(token, suffix = '', options = {}) {
+    const response = await fetch(base + suffix, {
       ...options,
       headers: { ...options.headers, ...(token && { Authorization: `Bearer ${token}` }) },
     });
+    if (suffix === '' && options.method === 'POST' && response.status === 201) {
+      fileIds.push((await response.clone().json())._id);
+    }
+    return response;
   }
 
   function patch(token, id, visibility) {
@@ -285,7 +288,7 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
     assert.equal(Object.hasOwn(privateList.find((file) => file._id === shared._id), 'shareUrl'), false);
   });
 
-  await t.test('compte seulement les téléchargements réussis, même simultanés', async () => {
+  await t.test('compte seulement les téléchargements réussis, même simultanés', async (subtest) => {
     const form = new FormData();
     form.set('file', new Blob(['Compteur de test']), 'compteur.txt');
     const uploaded = await request(owner, '', { method: 'POST', body: form });
@@ -314,6 +317,12 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
     }));
     // Les incréments suivent la fin des flux HTTP, pas la réception des en-têtes.
     await t.waitFor(async () => assert.equal(await count(), 8));
+    // Exercer la migration sur la seule fixture, pas sur les fichiers déjà présents.
+    const updateMany = mongoose.mongo.Collection.prototype.updateMany;
+    subtest.mock.method(mongoose.mongo.Collection.prototype, 'updateMany', function (filter, ...args) {
+      assert.equal(this.collectionName, 'fs.files');
+      return updateMany.call(this, { ...filter, _id }, ...args);
+    });
     await initializeDownloadCounts();
     assert.equal(await count(), 8);
     await files.updateOne({ _id }, { $unset: { 'metadata.downloadCount': '' } });
@@ -331,12 +340,16 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
     const chunkFilter = { files_id: new mongoose.Types.ObjectId(file._id) };
     assert.ok(await chunks.countDocuments(chunkFilter) > 0);
 
-    function reportRequest(token, suffix, method, body) {
-      return fetch(origin + '/api/reports' + suffix, {
+    async function reportRequest(token, suffix, method, body) {
+      const response = await fetch(origin + '/api/reports' + suffix, {
         method,
         headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
+      if (suffix === '' && method === 'POST' && response.status === 201) {
+        reportIds.push((await response.clone().json())._id);
+      }
+      return response;
     }
     const payload = { fileId: file._id, reason: 'dangerous' };
     const submit = (token, body = payload) => reportRequest(token, '', 'POST', body);

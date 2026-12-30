@@ -132,6 +132,7 @@ form { display: grid; gap: 19px; }
   color: var(--body);
 }
 .eye-button:hover { color: var(--blue); background: #f0f5fa; }
+.forgot-link { justify-self:end; margin-top:-8px; font-size:.875rem; }
 .primary {
   width: 100%;
   min-height: 52px;
@@ -155,22 +156,6 @@ form { display: grid; gap: 19px; }
 }
 a { color: var(--blue); font-weight: 700; text-underline-offset: 3px; }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-.feedback {
-  margin: -12px 0 18px;
-  border-left: 3px solid #087e74;
-  border-radius: 4px;
-  padding: 9px 12px;
-  color: #14554d;
-  background: #e7f6f3;
-  font-size: .88rem;
-  line-height: 1.5;
-}
-.feedback[data-error="true"] {
-  border-color: #a72731;
-  color: #842029;
-  background: #fcecee;
-}
-
 @media (max-width: 760px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
   .hero { padding: 22px 24px 14px; }
