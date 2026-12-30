@@ -1,3 +1,5 @@
+const { isVercel } = require('./runtime');
+
 function getAppOrigin() {
   let url;
   try {
@@ -9,7 +11,7 @@ function getAppOrigin() {
       url.pathname !== '/' || url.search || url.hash) {
     throw new Error('APP_URL doit contenir uniquement une origine HTTP ou HTTPS.');
   }
-  if (process.env.NODE_ENV === 'production' && url.protocol !== 'https:') {
+  if ((process.env.NODE_ENV === 'production' || isVercel()) && url.protocol !== 'https:') {
     throw new Error('APP_URL doit utiliser HTTPS en production.');
   }
   return url.origin;

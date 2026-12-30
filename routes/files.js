@@ -11,12 +11,13 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const gridfs = require('../services/gridfs');
 const sendFile = require('./send-file');
 const { resolveFileReports } = require('../services/reports');
+const { isVercel } = require('../config/runtime');
 
 const router = express.Router();
 router.use(authenticate);
 
 function parseUpload(req, res, next) {
-  if (process.env.VERCEL === '1') {
+  if (isVercel()) {
     return res.status(400).json({ message: 'Utilisez l’import par morceaux sur Vercel.' });
   }
   if (!req.is('multipart/form-data')) {

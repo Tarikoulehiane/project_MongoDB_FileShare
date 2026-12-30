@@ -59,6 +59,8 @@ maximale d’une fonction Vercel.
    exporte l’application sans ouvrir de port sur Vercel. Le CDN sert
    `public/`, et `/` affiche `index.html`. Aucun build frontend séparé
    n’est requis. Laisser Vercel exposer sa variable système `VERCEL=1`.
+   Les pushes sur `main` sont exclus du déploiement automatique dans
+   `vercel.json` ; déclencher le déploiement séparément après validation.
 2. Configurer dans les secrets du projet `MONGODB_URI` (URI SRV Atlas avec
    accès `readWrite` à `fileshare` et IP de sortie autorisées), `JWT_SECRET` et
    `APP_URL` (origine HTTPS du déploiement, par exemple
@@ -75,6 +77,23 @@ maximale d’une fonction Vercel.
    streaming. En local, conserver `npm start` ; ne pas lancer `npm test`
    avec une URI Atlas. Aucun déploiement ni transfert de données n’est
    inclus dans cette préparation.
+
+### Diagnostiquer une indisponibilité de l’API
+
+Les logs serveur indiquent `stage`, `reason` et, le cas échéant, les codes
+MongoDB. Ils n’affichent ni URI, ni identifiant, ni contenu de requête. Si
+l’initialisation échoue, l’API répond `503` avec un message générique.
+L’inscription et la connexion attendent uniquement la connexion à
+`fileshare` et les index de `users`, indépendamment de GridFS et des imports.
+
+| Indication dans les logs | À vérifier |
+| --- | --- |
+| `env.MONGODB_URI.missing` ou `env.JWT_SECRET` | Variable configurée pour l’environnement Vercel atteint (Preview ou Production). Pour JWT, une valeur d’au moins 32 octets est requise. |
+| `env.MONGODB_URI.invalid_scheme` ou `MONGODB_URI_INVALID` | URI `mongodb+srv://` fournie par Atlas et caractères réservés correctement encodés. |
+| `MONGODB_DNS`, `MONGODB_NETWORK` ou `MONGODB_TLS` | Résolution SRV, disponibilité du cluster Atlas, liste d’accès réseau et TLS. |
+| `MONGODB_AUTHENTICATION` ou `MONGODB_PERMISSIONS` | Identifiants de l’utilisateur de base de données et droit `readWrite` sur `fileshare`, y compris la création des index. |
+| `mongodb.users.indexes` avec `MONGODB_INDEX_CONFLICT` ou `MONGODB_DUPLICATE_KEY` | Comparer les index existants à ceux du modèle et rechercher d’éventuels doublons d’e-mail. Corriger manuellement après diagnostic ; aucun index ni document n’est supprimé automatiquement. |
+| `env.APP_URL` | Fournir l’origine HTTPS publique, sans chemin, paramètres ni identifiants. Cette variable reste nécessaire aux liens de partage et de récupération. |
 
 ### Créer un administrateur cloud sans compte de démonstration
 

@@ -4,6 +4,8 @@ require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
 const app = require('./app');
 const initialize = require('./config/initialize');
 const User = require('./models/User');
+const { isVercel } = require('./config/runtime');
+const { logFailure } = require('./config/diagnostics');
 
 const port = Number(process.env.PORT || 3000);
 const production = process.env.NODE_ENV === 'production';
@@ -24,8 +26,8 @@ async function startServer() {
   });
 }
 
-if (require.main === module && process.env.VERCEL !== '1') startServer().catch(async (error) => {
-  console.error(`Démarrage de FileShare annulé : ${error.message}`);
+if (require.main === module && !isVercel()) startServer().catch(async (error) => {
+  logFailure(error, { phase: 'startup' });
   process.exitCode = 1;
   await User.db.close();
 });
