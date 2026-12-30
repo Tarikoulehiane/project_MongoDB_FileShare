@@ -1,10 +1,11 @@
 const path = require('node:path');
 require('dotenv').config({ path: path.join(__dirname, '.env'), quiet: true });
 
-const express = require('express');
+const app = require('./app');
 const connectDB = require('./config/db');
+const getJwtSecret = require('./config/jwt');
+const User = require('./models/User');
 
-const app = express();
 const port = Number(process.env.PORT || 3000);
 
 async function startServer() {
@@ -12,8 +13,10 @@ async function startServer() {
     throw new Error('PORT doit être un entier compris entre 1 et 65535.');
   }
 
-  // Ouvrir le port HTTP uniquement après la connexion à MongoDB.
+  getJwtSecret();
+  // Attendre MongoDB et l’index unique avant d’accepter des inscriptions.
   await connectDB();
+  await User.init();
   app.listen(port, '127.0.0.1', (error) => {
     if (error) {
       console.error(`Impossible de démarrer Express sur le port ${port} : ${error.code}.`);
@@ -23,7 +26,8 @@ async function startServer() {
   });
 }
 
-startServer().catch((error) => {
+startServer().catch(async (error) => {
   console.error(`Démarrage de FileShare annulé : ${error.message}`);
   process.exitCode = 1;
+  await User.db.close();
 });
