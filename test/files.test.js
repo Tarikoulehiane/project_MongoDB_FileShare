@@ -13,6 +13,7 @@ const app = require('../app');
 const connectDB = require('../config/db');
 const getJwtSecret = require('../config/jwt');
 const { deleteFile, ensureFileIndexes, initializeDownloadCounts } = require('../services/gridfs');
+const { ensureUploadIndexes, chunkSize } = require('../services/uploads');
 const User = require('../models/User');
 const Report = require('../models/Report');
 
@@ -32,11 +33,15 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
   const accountIds = [];
   const fileIds = [];
   const reportIds = [];
+  const uploadIds = [];
   await connectDB();
   t.after(async () => {
     try {
       // Ne nettoyer que les identifiants renvoyés par les créations de cette suite.
       for (const fileId of fileIds) await deleteFile(fileId);
+      const db = mongoose.connection.db;
+      await db.collection('upload_parts').deleteMany({ uploadId: { $in: uploadIds } });
+      await db.collection('upload_sessions').deleteMany({ _id: { $in: uploadIds } });
       await Report.deleteMany({ _id: { $in: reportIds } });
       await User.deleteMany({ _id: { $in: accountIds } });
     } finally {
@@ -46,6 +51,7 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
   await User.init();
   await Report.init();
   await ensureFileIndexes();
+  await ensureUploadIndexes();
   const passwordHash = await bcrypt.hash(randomUUID(), 12);
 
   async function createAccount(role) {
@@ -421,5 +427,115 @@ test('CRUD des fichiers GridFS et droits d’accès', async (t) => {
     assert.equal((await fetch(`${origin}/share/${file._id}`)).status, 404);
     assert.equal((await fetch(`${origin}/share/${new mongoose.Types.ObjectId()}`)).status, 404);
     assert.equal((await fetch(`${origin}/share/invalide`)).status, 400);
+  });
+
+  function chunkRequest(token, suffix, method, body, headers = {}) {
+    return fetch(origin + '/api/uploads' + suffix, {
+      method, body, headers: { ...headers, ...(token && { Authorization: `Bearer ${token}` }) },
+    });
+  }
+
+  async function beginUpload(token, size) {
+    const response = await chunkRequest(token, '', 'POST', JSON.stringify({
+      filename: 'fractionne.bin', mimeType: 'application/octet-stream', visibility: 'private', size,
+    }), { 'Content-Type': 'application/json' });
+    if (response.status !== 201) return response;
+    const session = await response.clone().json();
+    uploadIds.push(new mongoose.Types.ObjectId(session.id));
+    fileIds.push(session.id);
+    return response;
+  }
+
+  async function putPart(token, id, index, blob, hash) {
+    const form = new FormData();
+    form.append('chunk', blob, 'chunk.bin');
+    const digest = hash ?? createHash('sha256').update(Buffer.from(await blob.arrayBuffer())).digest('hex');
+    return chunkRequest(token, `/${id}/chunks/${index}`, 'PUT', form, { 'X-Chunk-SHA256': digest });
+  }
+
+  const finish = (token, id) => chunkRequest(token, `/${id}/complete`, 'POST');
+  const parts = () => mongoose.connection.db.collection('upload_parts');
+  const staged = (id) => parts().countDocuments({ uploadId: new mongoose.Types.ObjectId(id) });
+
+  await t.test('assemble une seule fois un import fractionné de 17 Mio et préserve son SHA-256', async () => {
+    process.env.MAX_UPLOAD_MIB = '100';
+    const original = await openAsBlob(source);
+    assert.ok(original.size > 16 * MIO);
+    const started = await beginUpload(owner, original.size);
+    assert.equal(started.status, 201);
+    const { id, chunkSize: size } = await started.json();
+    assert.equal(size, 3 * MIO);
+    for (let offset = 0, index = 0; offset < original.size; offset += size, index += 1) {
+      const response = await putPart(owner, id, index, original.slice(offset, offset + size));
+      assert.equal(response.status, 204);
+    }
+    const attempts = await Promise.all([finish(owner, id), finish(owner, id)]);
+    assert.equal(attempts.filter((response) => response.status === 201).length, 1);
+    assert.ok(attempts.every((response) => [200, 201, 409].includes(response.status)));
+    const replay = await finish(owner, id);
+    assert.equal(replay.status, 200);
+    assert.equal((await replay.json())._id, id);
+    assert.equal(await staged(id), 0);
+    const download = await request(owner, `/${id}/download`);
+    assert.equal(download.status, 200);
+    assert.equal(await sha256(download.body), await sha256(createReadStream(source)));
+  });
+
+  await t.test('refuse les morceaux invalides, l’import incomplet et les accès non autorisés', async () => {
+    assert.equal((await beginUpload(null, 1)).status, 401);
+    assert.equal((await beginUpload(admin, 1)).status, 403);
+    assert.equal((await beginUpload(owner, 100 * MIO + 1)).status, 413);
+    const { id } = await (await beginUpload(owner, chunkSize + 1)).json();
+    const first = new Blob([Buffer.alloc(chunkSize, 1)]);
+    const last = new Blob(['x']);
+    assert.equal((await putPart(other, id, 0, first)).status, 404);
+    assert.equal((await finish(other, id)).status, 404);
+    assert.equal((await putPart(owner, id, 1, last)).status, 409);
+    assert.equal((await putPart(owner, id, 0, first, '0'.repeat(64))).status, 400);
+    assert.equal((await putPart(owner, id, 0, first)).status, 204);
+    assert.equal((await putPart(owner, id, 0, first)).status, 204);
+    assert.equal((await putPart(owner, id, 0, new Blob([Buffer.alloc(chunkSize, 2)]))).status, 409);
+    assert.equal(await staged(id), 1);
+    assert.equal((await finish(owner, id)).status, 409);
+    assert.equal((await chunkRequest(other, `/${id}`, 'DELETE')).status, 404);
+    assert.equal((await chunkRequest(owner, `/${id}`, 'DELETE')).status, 204);
+    assert.equal(await staged(id), 0);
+    assert.equal((await finish(owner, id)).status, 409);
+  });
+
+  await t.test('nettoie les morceaux temporaires et GridFS après une finalisation corrompue', async () => {
+    const { id } = await (await beginUpload(owner, 1)).json();
+    assert.equal((await putPart(owner, id, 0, new Blob(['x']))).status, 204);
+    const _id = new mongoose.Types.ObjectId(id);
+    await parts().updateOne({ uploadId: _id, index: 0 }, { $set: { hash: '0'.repeat(64) } });
+    assert.equal((await finish(owner, id)).status, 422);
+    assert.equal(await staged(id), 0);
+    const db = mongoose.connection.db;
+    assert.equal(await db.collection('fs.files').countDocuments({ _id }), 0);
+    assert.equal(await db.collection('fs.chunks').countDocuments({ files_id: _id }), 0);
+  });
+
+  await t.test('refuse un import expiré et récupère les morceaux d’une finalisation interrompue', async () => {
+    const { id } = await (await beginUpload(owner, 1)).json();
+    assert.equal((await putPart(owner, id, 0, new Blob(['x']))).status, 204);
+    const _id = new mongoose.Types.ObjectId(id);
+    const db = mongoose.connection.db;
+    const sessions = db.collection('upload_sessions');
+    const chunks = db.collection('fs.chunks');
+    for (const [collection, key] of [[sessions, 'purgeAt'], [parts(), 'expiresAt']]) {
+      assert.ok((await collection.indexes()).some(index => index.key[key] === 1 && index.expireAfterSeconds === 0));
+    }
+    await sessions.updateOne({ _id }, { $set: { expiresAt: new Date(0) } });
+    assert.equal((await finish(owner, id)).status, 409);
+
+    // Simuler une fonction arrêtée après une écriture GridFS, avant son document final.
+    await sessions.updateOne({ _id }, {
+      $set: { state: 'finalizing', leaseUntil: new Date(0) }, $unset: { purgeAt: '' },
+    });
+    await chunks.insertOne({ files_id: _id, n: 0, data: Buffer.from('x') });
+    assert.equal((await beginUpload(owner, 0)).status, 201);
+    assert.equal((await sessions.findOne({ _id })).state, 'failed');
+    assert.equal(await staged(id), 0);
+    assert.equal(await chunks.countDocuments({ files_id: _id }), 0);
   });
 });

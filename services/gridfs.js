@@ -19,7 +19,7 @@ function toObjectId(id) {
   return new mongoose.Types.ObjectId(id);
 }
 
-async function storeFile(readable, { filename, ownerId, mimeType, visibility = 'private' }) {
+async function storeFile(readable, { filename, ownerId, mimeType, visibility = 'private', fileId }) {
   const bucket = getBucket();
   const owner = toObjectId(ownerId);
   if (typeof filename !== 'string' || !filename.trim()) {
@@ -35,9 +35,12 @@ async function storeFile(readable, { filename, ownerId, mimeType, visibility = '
     throw new Error('Le propriétaire du fichier est introuvable dans fileshare.users.');
   }
 
-  const upload = bucket.openUploadStream(filename, {
+  const options = {
     metadata: { ownerId: owner, mimeType, visibility, downloadCount: 0 },
-  });
+  };
+  const upload = fileId
+    ? bucket.openUploadStreamWithId(toObjectId(fileId), filename, options)
+    : bucket.openUploadStream(filename, options);
   try {
     await pipeline(readable, upload);
   } catch (error) {

@@ -6,7 +6,7 @@ async function connectDB() {
   const { MONGODB_USER, MONGODB_PASSWORD, MONGODB_AUTH_SOURCE } = process.env;
   const atlasUri = process.env.MONGODB_URI?.trim();
 
-  if (!atlasUri && process.env.NODE_ENV === 'production') {
+  if (!atlasUri && (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1')) {
     throw new Error('MONGODB_URI est obligatoire en production.');
   }
   if (atlasUri && !atlasUri.startsWith('mongodb+srv://')) {
@@ -21,6 +21,7 @@ async function connectDB() {
   // La base cible est imposée, indépendamment du chemin de l’URI et de la base d’authentification.
   const uri = atlasUri || `mongodb://localhost:27017/${databaseName}`;
   const options = { dbName: databaseName, serverSelectionTimeoutMS: atlasUri ? 10000 : 5000 };
+  if (process.env.VERCEL === '1') options.maxPoolSize = 10;
   if (!atlasUri) {
     Object.assign(options, {
       user: MONGODB_USER,

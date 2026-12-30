@@ -37,7 +37,9 @@ nom. **ShareGuard** est le nom affiché dans l’interface.
 - **Développement** : nodemon pour le redémarrage automatique et `node:test`
   pour les tests d’intégration HTTP avec MongoDB local.
 
-Le navigateur charge l’interface depuis Express et appelle les API sur la
+En local et sur Render, le navigateur charge l’interface depuis Express ;
+sur Vercel, les ressources statiques de `public/` sont servies par le CDN.
+Dans les deux cas le navigateur appelle les API sur la
 même origine. Les middlewares vérifient le JWT et les droits avant que les
 routes accèdent aux modèles ou aux services GridFS et de signalement.
 L’envoi d’e-mails passe séparément par le serveur SMTP configuré.
@@ -50,12 +52,12 @@ L’envoi d’e-mails passe séparément par le serveur SMTP configuré.
 ├── middleware/               # Authentification et contrôle des rôles
 ├── models/                   # Schémas Mongoose User et Report
 ├── routes/                   # API de comptes, fichiers, partage et modération
-├── services/                 # GridFS, agrégations des signalements et SMTP
+├── services/                 # GridFS, imports fractionnés, signalements et SMTP
 ├── public/                   # Accueil, dashboard, CSS, JS et ressources visuelles
 ├── scripts/                  # Peuplement local et vérifications GridFS
 ├── test/                     # Tests d’authentification et de fichiers
 ├── .env.example              # Paramètres locaux à compléter
-└── AUTH.md, FILES.md, REPORTS.md
+└── AUTH.md, FILES.md, REPORTS.md, UPLOADS.md
 ```
 
 ## Modélisation MongoDB
@@ -110,8 +112,12 @@ fichier entier dans un document : le bucket `fs` enregistre ses métadonnées
 dans `fs.files` et son contenu en morceaux de **255 Kio** par défaut dans
 `fs.chunks`. Chaque morceau porte l’identifiant du fichier et son numéro.
 
-À l’import, Multer écrit un fichier temporaire sur disque, puis le serveur
-transfère son contenu vers `openUploadStream()` et nettoie le temporaire.
+Pour le dashboard, le navigateur envoie des morceaux d’au plus 3 Mio.
+Multer reçoit chaque morceau en mémoire, MongoDB le conserve temporairement,
+et le serveur assemble le fichier dans GridFS en streaming. Les collections
+techniques et la purge sont documentées dans [UPLOADS.md](./UPLOADS.md).
+L’ancienne route d’import hors Vercel utilise toujours un fichier temporaire
+sur disque.
 Au téléchargement, le serveur vérifie les droits puis lit le fichier via
 `openDownloadStream()`. Ces opérations côté serveur utilisent des flux et
 ne chargent pas tout le fichier en mémoire. Le renommage et la visibilité
@@ -249,11 +255,18 @@ démonstration n’est créé au démarrage, et le script de peuplement refuse d
 s’exécuter en production ou avec une URI Atlas. La création d’un administrateur
 de production est une opération distincte du déploiement.
 
-Multer utilise le répertoire temporaire fourni par `os.tmpdir()`, compatible
+Pour l’ancienne route d’import non fractionné, Multer utilise le répertoire temporaire fourni par `os.tmpdir()`, compatible
 avec Linux. Ce stockage est transitoire : les fichiers terminés sont dans
 Atlas via GridFS et n’ont pas besoin d’un disque persistant sur Render.
 La version et le port suivent la documentation Render : [services web](https://render.com/docs/web-services)
 et [version de Node.js](https://render.com/docs/node-version).
+
+### Vercel Hobby
+
+ShareGuard peut aussi être préparé comme **un projet Express sur Vercel**,
+sans service frontend distinct. Les étapes, les variables d’environnement,
+la création manuelle de l’administrateur cloud et les limites de l’import
+fractionné sont dans [UPLOADS.md](./UPLOADS.md#préparer-un-projet-vercel-hobby).
 
 ### SMTP pour « Mot de passe oublié »
 
@@ -309,4 +322,5 @@ pas être livré.
   effacer leur historique.
 
 Pour les contrats d’API, les champs et les opérations détaillées, consultez
-[AUTH.md](./AUTH.md), [FILES.md](./FILES.md) et [REPORTS.md](./REPORTS.md).
+[AUTH.md](./AUTH.md), [FILES.md](./FILES.md), [REPORTS.md](./REPORTS.md) et
+[UPLOADS.md](./UPLOADS.md).

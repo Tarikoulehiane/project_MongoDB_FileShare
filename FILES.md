@@ -22,12 +22,17 @@ renvoie `403` avant le traitement multipart. L’API renvoie `400` pour une entr
 interdit, `404` pour un identifiant valide sans document, `413` pour un fichier
 trop volumineux et `415` si l’upload n’est pas au format multipart.
 
-Multer écrit sur disque dans le répertoire temporaire système. Le fichier
+Hors Vercel, la route d’import multipart historique écrit sur disque dans
+le répertoire temporaire système via Multer. Le fichier
 est transféré vers GridFS par flux, puis le temporaire est supprimé, y compris
 si la validation ou le stockage échoue. Le téléchargement lit également
 GridFS par flux. La taille maximale est de 100 Mio par défaut. Pour la
 modifier, ajouter par exemple `MAX_UPLOAD_MIB=50` dans le fichier local
 `.env`, puis redémarrer le serveur.
+
+Le dashboard utilise les [imports fractionnés](./UPLOADS.md) dans tous les
+environnements. Sur Vercel, seule cette méthode est acceptée : elle stocke
+les morceaux temporaires dans MongoDB et n’utilise pas le disque local.
 
 ## Partage public
 

@@ -532,26 +532,58 @@ element('profile-password-form').addEventListener('submit', async (event) => {
   }
 });
 
-function upload(data) {
+function sendChunk(url, data, digest, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/files');
+    xhr.open('PUT', url);
     xhr.responseType = 'json';
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('X-Chunk-SHA256', digest);
     xhr.upload.addEventListener('progress', (event) => {
-      if (!event.lengthComputable) return;
-      const percent = Math.round(100 * event.loaded / event.total);
-      uploadProgress.value = percent;
-      if (percent === 100) message(uploadStatus, 'Enregistrement dans ShareGuard…');
+      if (event.lengthComputable) onProgress(event.loaded / event.total);
     });
     xhr.addEventListener('load', () => {
       if (xhr.status === 401) leave('expired');
-      if (xhr.status === 201) resolve();
+      if (xhr.status === 204) resolve();
       else reject(new Error(xhr.response?.message || 'L’import a échoué.'));
     });
     xhr.addEventListener('error', () => reject(new Error('Connexion interrompue pendant l’import.')));
     xhr.send(data);
   });
+}
+
+async function upload(file, visibility) {
+  if (!crypto.subtle) throw new Error('Ouvrez ShareGuard en HTTPS ou sur localhost pour importer un fichier.');
+  const session = await (await api('/api/uploads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      filename: file.name, size: file.size, mimeType: file.type || 'application/octet-stream', visibility,
+    }),
+  })).json();
+  const endpoint = `/api/uploads/${session.id}`;
+  try {
+    uploadProgress.value = 0;
+    for (let offset = 0, index = 0; offset < file.size; offset += session.chunkSize, index += 1) {
+      if (!checkSession()) throw new Error('Session expirée.');
+      const chunk = file.slice(offset, offset + session.chunkSize);
+      const checksum = await crypto.subtle.digest('SHA-256', await chunk.arrayBuffer());
+      const hash = Array.from(new Uint8Array(checksum), byte => byte.toString(16).padStart(2, '0')).join('');
+      const form = new FormData();
+      form.set('chunk', chunk, 'chunk.bin');
+      await sendChunk(`${endpoint}/chunks/${index}`, form, hash, (fraction) => {
+        uploadProgress.value = 100 * (offset + fraction * chunk.size) / file.size;
+      });
+      uploadProgress.value = 100 * (offset + chunk.size) / file.size;
+    }
+    uploadProgress.value = 100;
+    message(uploadStatus, 'Enregistrement dans ShareGuard…');
+    await api(`${endpoint}/complete`, { method: 'POST' });
+  } catch (error) {
+    // Si le réseau ou la session n’est plus disponible, le TTL assure le nettoyage.
+    if (!leaving) await api(endpoint, { method: 'DELETE' }).catch(() => {});
+    throw error;
+  }
 }
 
 element('logout').addEventListener('click', async () => {
@@ -655,7 +687,7 @@ uploadForm.addEventListener('submit', async (event) => {
   uploadProgress.removeAttribute('value');
   message(uploadStatus, 'Transfert en cours…');
   try {
-    await upload(new FormData(uploadForm));
+    await upload(element('file').files[0], element('visibility').value);
     uploadDialog.close();
     if (view !== 'own') selectView('own');
     fileSuccess('Fichier importé !', 'Le fichier est disponible dans Mes fichiers.');

@@ -6,7 +6,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const multer = require('multer');
 const maxUploadBytes = require('../config/upload');
-const getAppOrigin = require('../config/app-url');
+const withShareUrl = require('./file-response');
 const { authenticate, requireRole } = require('../middleware/auth');
 const gridfs = require('../services/gridfs');
 const sendFile = require('./send-file');
@@ -16,6 +16,9 @@ const router = express.Router();
 router.use(authenticate);
 
 function parseUpload(req, res, next) {
+  if (process.env.VERCEL === '1') {
+    return res.status(400).json({ message: 'Utilisez l’import par morceaux sur Vercel.' });
+  }
   if (!req.is('multipart/form-data')) {
     return res.status(415).json({ message: 'Format multipart/form-data requis.' });
   }
@@ -43,13 +46,6 @@ function isVisibility(value) {
 
 function canManage(file, user) {
   return user.role === 'admin' || file.metadata?.ownerId?.equals?.(user._id) === true;
-}
-
-function withShareUrl(file) {
-  if (file?.metadata?.visibility !== 'public') return file;
-  // Ne pas utiliser les en-têtes de la requête pour construire l’adresse publique.
-  const origin = process.env.NODE_ENV === 'production' ? getAppOrigin() : '';
-  return { ...file, shareUrl: `${origin}/share/${file._id}` };
 }
 
 router.post('/', requireRole('user'), parseUpload, async (req, res) => {
